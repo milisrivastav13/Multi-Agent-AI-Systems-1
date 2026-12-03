@@ -134,6 +134,16 @@ async def clean_test_db():
             inside_uploads = False
 
         if inside_uploads and p.exists() and p.is_file():
-            p.unlink()
+            for attempt in range(5):
+                try:
+                    p.unlink()
+                    break
+                except FileNotFoundError:
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        print(f"WARNING: Could not remove locked test file: {p}")
+                    else:
+                        time.sleep(0.3)
 
     await clear_all_documents()
