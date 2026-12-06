@@ -1,4 +1,3 @@
-
 // =============================================================================
 // FinSight AI + Document Intelligence Agent + Red Flag Agent
 // =============================================================================
@@ -1607,8 +1606,14 @@ const FINANCIAL_METRICS = [
     { key: "expenses", label: "Expenses" },
     { key: "net_profit", label: "Net Profit" },
     { key: "total_assets", label: "Total Assets" },
-    { key: "liabilities", label: "Liabilities" },
-    { key: "ebitda", label: "EBITDA" }
+    { key: "current_assets", label: "Current Assets" },
+    { key: "liabilities", label: "Total Liabilities" },
+    { key: "current_liabilities", label: "Current Liabilities" },
+    { key: "shareholders_equity", label: "Shareholders' Equity" },
+    { key: "total_debt", label: "Total Debt" },
+    { key: "operating_income", label: "Operating Income" },
+    { key: "depreciation_amortization", label: "Depreciation & Amortization" },
+    { key: "ebitda", label: "EBITDA / EBITDA Proxy" }
 ];
 
 const FINANCIAL_RATIOS = [
@@ -1693,200 +1698,367 @@ function financialGetMetricPeriod(item) {
 
 function financialRenderMetricGrid(result) {
     const grid = byId("financialMetricGrid");
-
     if (!grid) return;
-
     grid.replaceChildren();
 
+    let found = 0;
     FINANCIAL_METRICS.forEach(metric => {
         const raw = result ? result[metric.key] : null;
+        const entries = (Array.isArray(raw) ? raw : raw == null ? [] : [raw])
+            .filter(item => item && typeof item === "object"
+                ? item.value !== null && item.value !== undefined && item.value !== ""
+                : item !== null && item !== undefined && item !== "");
+        if (!entries.length) return; // Do not waste dashboard space on empty cards.
+        found += 1;
 
-        const entries = Array.isArray(raw)
-            ? raw
-            : raw === null || raw === undefined
-                ? []
-                : [raw];
-
-        const card = financialElement("div", "financial-metric-card");
-
-        const label = financialElement(
-            "span",
-            "metric-label",
-            metric.label
-        );
-
-        const value = financialElement(
-            "strong",
-            "metric-value",
-            entries.length
-                ? financialFormatMetric(entries[0])
-                : "Not available"
-        );
-
-        card.append(label, value);
-
-        if (entries.length > 0) {
-            const period = financialGetMetricPeriod(entries[0]);
-
-            if (period) {
-                card.appendChild(
-                    financialElement("small", "metric-period", period)
-                );
-            }
-
-            if (entries.length > 1) {
-                card.appendChild(
-                    financialElement(
-                        "small",
-                        "metric-period",
-                        "+" + (entries.length - 1) +
-                        " additional extracted value(s)"
-                    )
-                );
-            }
-        }
-
+        const card = financialElement("article", "financial-metric-card has-data");
+        card.appendChild(financialElement("span", "metric-label", metric.label));
+        const values = financialElement("div", "financial-metric-values");
+        entries.slice(0, 3).forEach(item => {
+            const row = financialElement("div", "financial-metric-value-row");
+            row.appendChild(financialElement("strong", "metric-value", financialFormatMetric(item)));
+            const period = financialGetMetricPeriod(item);
+            if (period) row.appendChild(financialElement("small", "metric-period", period));
+            values.appendChild(row);
+        });
+        card.appendChild(values);
         grid.appendChild(card);
     });
+
+    const count = byId("financialCoverageCount");
+    const note = byId("financialCoverageNote");
+    if (count) count.textContent = found + " / " + FINANCIAL_METRICS.length;
+    if (note) note.textContent = found
+        ? "Showing " + found + " metrics with extracted values. Unverified fields are omitted, not estimated."
+        : "No financial values passed the extraction checks. Review the source evidence and extraction notes below.";
+    if (!found) grid.appendChild(financialElement("p", "financial-no-data", "No verified financial metrics are available for this document yet."));
 }
 
-function financialRenderRatios(result) {
-    const grid = byId("financialRatioGrid");
 
-    if (!grid) return;
-
-    grid.replaceChildren();
-
-    const ratios = result && result.ratios
-        ? result.ratios
-        : {};
-
-    FINANCIAL_RATIOS.forEach(ratio => {
-        const value = ratios[ratio.key];
-
-        const card = financialElement("div", "financial-ratio-card");
-
-        card.appendChild(
-            financialElement("span", "ratio-label", ratio.label)
-        );
-
-        const displayValue =
-            value === null || value === undefined || value === ""
-                ? "Not available"
-                : financialFormatNumber(value);
-
-        card.appendChild(
-            financialElement("strong", "ratio-value", displayValue)
-        );
-
-        grid.appendChild(card);
-    });
-}
-
-function financialRenderTrend(result) {
-    const container = byId("financialTrend");
-
+function financialRenderCitations(result) {
+    const container = byId("financialCitations");
     if (!container) return;
 
     container.replaceChildren();
+    const citations = [];
 
-    const trend = result ? result.revenue_trend : null;
-
-    if (
-        !trend ||
-        !Array.isArray(trend.periods) ||
-        !Array.isArray(trend.values) ||
-        trend.periods.length === 0 ||
-        trend.values.length === 0
-    ) {
-        container.appendChild(
-            financialElement(
-                "p",
-                "financial-no-data",
-                "Revenue trend data is not available in this extraction."
-            )
-        );
-        return;
-    }
-
-    const rows = [];
-    const count = Math.min(
-        trend.periods.length,
-        trend.values.length
-    );
-
-    for (let index = 0; index < count; index++) {
-        const numericValue = Number(trend.values[index]);
-
-        if (!Number.isFinite(numericValue)) continue;
-
-        rows.push({
-            period: String(trend.periods[index]),
-            value: numericValue
+    FINANCIAL_METRICS.forEach(metric => {
+        const raw = result ? result[metric.key] : null;
+        const entries = Array.isArray(raw) ? raw : [];
+        entries.forEach(item => {
+            if (!item || typeof item !== "object") return;
+            const citation = item.citation || {};
+            const evidence = citation.text || item.raw_text || "";
+            if (!evidence && item.page_number == null) return;
+            citations.push({
+                label: metric.label,
+                period: item.fiscal_period || "Period not identified",
+                page: citation.page_number || item.page_number || null,
+                evidence
+            });
         });
-    }
+    });
 
-    if (rows.length === 0) {
+    if (!citations.length) {
         container.appendChild(
             financialElement(
                 "p",
-                "financial-no-data",
-                "No usable numeric revenue trend values were returned."
+                "financial-citation-empty",
+                "No page-level source citations were returned for this document."
             )
         );
         return;
     }
 
-    const direction = trend.direction
-        ? String(trend.direction)
-        : "Not specified";
-
-    let summary = "Trend direction: " + direction;
-
-    if (
-        trend.percentage_change !== null &&
-        trend.percentage_change !== undefined
-    ) {
-        summary += " • Change: " +
-            financialFormatNumber(trend.percentage_change);
-    }
-
-    container.appendChild(
-        financialElement("p", "financial-trend-summary", summary)
-    );
-
-    const maxValue = Math.max(
-        1,
-        ...rows.map(row => Math.abs(row.value))
-    );
-
-    rows.forEach(row => {
-        const line = financialElement("div", "financial-trend-row");
-
-        const period = financialElement(
-            "span",
-            "financial-trend-period",
-            row.period
+    citations.forEach(item => {
+        const card = financialElement("article", "financial-citation-item");
+        card.appendChild(
+            financialElement("strong", "", item.label + " · " + item.period)
         );
-
-        const track = financialElement("div", "financial-trend-track");
-        const bar = financialElement("div", "financial-trend-bar");
-
-        bar.style.width =
-            Math.max(2, Math.abs(row.value) / maxValue * 100) + "%";
-
-        track.appendChild(bar);
-
-        const value = financialElement(
-            "span",
-            "financial-trend-value",
-            financialFormatNumber(row.value)
+        card.appendChild(
+            financialElement(
+                "small",
+                "",
+                item.page ? "Source page " + item.page : "Source page not identified"
+            )
         );
-
-        line.append(period, track, value);
-        container.appendChild(line);
+        if (item.evidence) {
+            card.appendChild(financialElement("p", "", item.evidence));
+        }
+        container.appendChild(card);
     });
 }
+
+async function financialDownload(format, requestedDocumentId) {
+    const select = byId("financialDocSelect");
+    const documentId = requestedDocumentId || (select ? select.value : "");
+
+    if (!documentId) {
+        financialSetStatus("Select a document before downloading its analysis.", "error");
+        return;
+    }
+
+    const button = byId(
+        format === "pdf" ? "financialDownloadPdfBtn" : "financialDownloadJsonBtn"
+    );
+    if (button) {
+        button.disabled = true;
+        button.textContent = "Preparing...";
+    }
+
+    try {
+        const response = await fetch(
+            API + "/api/documents/" +
+            encodeURIComponent(documentId) +
+            "/financials/download?format=" + encodeURIComponent(format),
+            {
+                method: "GET",
+                headers: {
+                    ...authHeaders(),
+                    Accept: format === "pdf" ? "application/pdf" : "application/json"
+                }
+            }
+        );
+
+        if (!response.ok) {
+            const payload = await response.json().catch(() => ({}));
+            throw new Error(
+                payload.detail || payload.message || "Download could not be prepared."
+            );
+        }
+
+        const blob = await response.blob();
+        const disposition = response.headers.get("Content-Disposition") || "";
+        const match = disposition.match(/filename="?([^";]+)"?/i);
+        const filename = match ? match[1] : "financial-analysis." + format;
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+
+        financialSetStatus("Your " + format.toUpperCase() + " report is ready.", "success");
+    } catch (error) {
+        financialSetStatus(error.message, "error");
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = format === "pdf" ? "Download PDF" : "Download JSON";
+        }
+    }
+}
+
+
+async function reportDownload(format, requestedDocumentId, button) {
+    if (!requestedDocumentId) {
+        alert("Select a document before downloading the report.");
+        return;
+    }
+
+    const originalText = button ? button.textContent : "";
+
+    if (button) {
+        button.disabled = true;
+        button.textContent = "Preparing...";
+    }
+
+    try {
+        const response = await fetch(
+            API + "/api/documents/" +
+            encodeURIComponent(requestedDocumentId) +
+            "/report/download?format=" +
+            encodeURIComponent(format),
+            {
+                method: "GET",
+                headers: {
+                    ...authHeaders(),
+                    Accept: format === "pdf"
+                        ? "application/pdf"
+                        : "application/json"
+                }
+            }
+        );
+
+        if (!response.ok) {
+            const payload = await response.json().catch(() => ({}));
+
+            throw new Error(
+                payload.detail ||
+                payload.message ||
+                "Comprehensive report download failed."
+            );
+        }
+
+        const blob = await response.blob();
+
+        if (blob.type.includes("application/json")) {
+            const text = await blob.text();
+            let payload = {};
+
+            try {
+                payload = JSON.parse(text);
+            } catch (_) {}
+
+            throw new Error(
+                payload.detail ||
+                payload.message ||
+                "The server returned an error instead of a report."
+            );
+        }
+
+        const disposition =
+            response.headers.get("Content-Disposition") || "";
+
+        const match = disposition.match(/filename="?([^";]+)"?/i);
+
+        const filename = match
+            ? match[1]
+            : "finsight-comprehensive-report." + format;
+
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+
+        anchor.href = url;
+        anchor.download = filename;
+
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+    } catch (error) {
+        console.error("Comprehensive report download error:", error);
+        alert(error.message || "Unable to download the comprehensive report.");
+
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = originalText || "Full Report PDF ↓";
+        }
+    }
+}
+
+function financialBindExportButtons() {
+    // Exports now live in the Reports workspace, beside each document.
+}
+
+
+function financialRenderRatios(result) {
+    const grid = byId("financialRatioGrid");
+    if (!grid) return;
+    grid.replaceChildren();
+    const ratios = result && result.ratios ? result.ratios : {};
+    let found = 0;
+    FINANCIAL_RATIOS.forEach(ratio => {
+        const value = ratios[ratio.key];
+        if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return;
+        found += 1;
+        const card = financialElement("div", "financial-ratio-card");
+        card.appendChild(financialElement("span", "ratio-label", ratio.label));
+        const displayValue = ratio.key === "profit_margin"
+            ? financialFormatNumber(Number(value) * 100) + "%"
+            : financialFormatNumber(value) + "x";
+        card.appendChild(financialElement("strong", "ratio-value", displayValue));
+        grid.appendChild(card);
+    });
+    if (!found) grid.appendChild(financialElement("p", "financial-no-data", "Ratios will appear when the required source values are available."));
+}
+
+
+function financialRenderTrend(result) {
+    const container = byId("financialTrend");
+    if (!container) return;
+    container.replaceChildren();
+    const trend = result ? result.revenue_trend : null;
+    if (!trend || !Array.isArray(trend.periods) || !Array.isArray(trend.values)) {
+        container.appendChild(financialElement("p", "financial-no-data", "A revenue chart will appear when at least two fiscal-year revenue values are verified."));
+        return;
+    }
+    const rows = trend.periods.map((period, i) => ({ period: String(period), value: Number(trend.values[i]) }))
+        .filter(row => Number.isFinite(row.value));
+    if (rows.length < 2) {
+        container.appendChild(financialElement("p", "financial-no-data", "A revenue chart will appear when at least two fiscal-year revenue values are verified."));
+        return;
+    }
+    const width = 520, height = 190, pad = 34;
+    const min = Math.min(...rows.map(r => r.value));
+    const max = Math.max(...rows.map(r => r.value));
+    const span = (max - min) || Math.max(1, Math.abs(max) * 0.08);
+    const points = rows.map((r, i) => ({
+        x: pad + (i * (width - 2 * pad) / Math.max(1, rows.length - 1)),
+        y: height - pad - ((r.value - min) / span) * (height - 2 * pad),
+        ...r
+    }));
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Revenue by fiscal year");
+    const line = document.createElementNS(svgNS, "polyline");
+    line.setAttribute("points", points.map(p => `${p.x},${p.y}`).join(" "));
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "#168653");
+    line.setAttribute("stroke-width", "3");
+    line.setAttribute("stroke-linecap", "round");
+    line.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(line);
+    points.forEach(point => {
+        const circle = document.createElementNS(svgNS, "circle");
+        circle.setAttribute("cx", point.x); circle.setAttribute("cy", point.y);
+        circle.setAttribute("r", "4.5"); circle.setAttribute("fill", "#168653");
+        const title = document.createElementNS(svgNS, "title");
+        title.textContent = `${point.period}: ${financialFormatNumber(point.value)}`;
+        circle.appendChild(title); svg.appendChild(circle);
+        const label = document.createElementNS(svgNS, "text");
+        label.setAttribute("x", point.x); label.setAttribute("y", height - 8);
+        label.setAttribute("text-anchor", "middle"); label.setAttribute("class", "financial-chart-label");
+        label.textContent = point.period; svg.appendChild(label);
+    });
+    container.appendChild(svg);
+    const summary = trend.percentage_change == null ? "" : `Overall change: ${financialFormatNumber(trend.percentage_change)}%`;
+    if (summary) container.appendChild(financialElement("p", "financial-trend-summary", summary));
+}
+
+function financialRenderBalanceChart(result) {
+    const container = byId("financialBalanceChart");
+    if (!container) return;
+    container.replaceChildren();
+    const fields = [
+        ["total_assets", "Assets"],
+        ["liabilities", "Liabilities"],
+        ["shareholders_equity", "Equity"]
+    ];
+    const metricLists = fields.map(([key]) => Array.isArray(result?.[key]) ? result[key] : []);
+    const periods = metricLists.map(items => new Set(items.filter(Boolean).map(item => item.fiscal_period).filter(Boolean)));
+    const commonPeriod = periods.length && periods.every(set => set.size)
+        ? [...periods[0]].find(period => periods.every(set => set.has(period)))
+        : null;
+    const values = fields.map(([key, label], index) => {
+        const entries = metricLists[index];
+        const item = entries.find(x => x && Number.isFinite(Number(x.value)) && commonPeriod && x.fiscal_period === commonPeriod);
+        return item ? { label, value: Number(item.value), unit: item.unit || "", period: commonPeriod } : null;
+    }).filter(Boolean);
+    if (values.length < 2) {
+        container.appendChild(financialElement("p", "financial-no-data", "Balance-sheet comparison appears when assets, liabilities and equity share a verified fiscal period."));
+        return;
+    }
+    container.appendChild(financialElement("p", "financial-trend-summary", "Comparable period: " + commonPeriod));
+    const max = Math.max(...values.map(x => Math.abs(x.value))) || 1;
+    values.forEach(item => {
+        const row = financialElement("div", "financial-balance-row");
+        const top = financialElement("div", "financial-balance-top");
+        top.append(financialElement("span", "", item.label), financialElement("strong", "", financialFormatNumber(item.value) + (item.unit ? " " + item.unit : "")));
+        const track = financialElement("div", "financial-balance-track");
+        const bar = financialElement("span", "financial-balance-fill");
+        bar.style.width = Math.max(2, Math.abs(item.value) / max * 100) + "%";
+        track.appendChild(bar); row.append(top, track); container.appendChild(row);
+    });
+}
+
 
 function financialRenderErrors(result) {
     const wrapper = byId("financialErrorsWrap");
@@ -1929,6 +2101,8 @@ function financialRenderResult(payload) {
 
     if (payload.status === "failed") {
         resultContainer.style.display = "none";
+        byId("financialDownloadJsonBtn")?.setAttribute("disabled", "disabled");
+        byId("financialDownloadPdfBtn")?.setAttribute("disabled", "disabled");
 
         financialSetStatus(
             "Financial extraction failed: " +
@@ -1945,6 +2119,8 @@ function financialRenderResult(payload) {
 
     if (payload.status !== "completed") {
         resultContainer.style.display = "none";
+        byId("financialDownloadJsonBtn")?.setAttribute("disabled", "disabled");
+        byId("financialDownloadPdfBtn")?.setAttribute("disabled", "disabled");
 
         financialSetStatus(
             "Financial extraction is pending. Preparing analysis...",
@@ -2001,7 +2177,9 @@ function financialRenderResult(payload) {
     financialRenderMetricGrid(result);
     financialRenderRatios(result);
     financialRenderTrend(result);
+    financialRenderBalanceChart(result);
     financialRenderErrors(result);
+    financialRenderCitations(result);
 
     resultContainer.style.display = "block";
 
@@ -2326,11 +2504,22 @@ async function loadFinancialDocumentDropdown(existingDocuments) {
 
     if (!select.dataset.financialBound) {
         select.addEventListener("change", function () {
+            const jsonButton = byId("financialDownloadJsonBtn");
+            const pdfButton = byId("financialDownloadPdfBtn");
+            if (jsonButton) jsonButton.disabled = true;
+            if (pdfButton) pdfButton.disabled = true;
             loadFinancialAnalysis(select.value);
         });
 
         select.dataset.financialBound = "true";
     }
+
+    financialBindExportButtons();
+
+    const jsonButton = byId("financialDownloadJsonBtn");
+    const pdfButton = byId("financialDownloadPdfBtn");
+    if (jsonButton) jsonButton.disabled = true;
+    if (pdfButton) pdfButton.disabled = true;
 
     const refreshButton = byId("financialRefreshBtn");
 
@@ -3329,12 +3518,13 @@ async function renderAgentsView() {
     await refreshWorkflow();
 }
 
+
 async function renderReportsView() {
     const container = dashboardGetViewContainer();
 
     const { panel, content } = dashboardCreatePanel(
         "Reports & Analysis",
-        "Analysis availability for each uploaded document."
+        "Download financial extraction results and comprehensive financial reports."
     );
 
     container.appendChild(panel);
@@ -3355,50 +3545,114 @@ async function renderReportsView() {
                 "red-flags"
             );
 
-            const openButton = dashboardCreateActionButton("View analysis", () => {
-                dashboardShowView("Overview");
+            const openButton = dashboardCreateActionButton(
+                "View analysis",
+                () => {
+                    dashboardShowView("Overview");
 
-                setTimeout(() => {
-                    const financialSelect = byId("financialDocSelect");
-                    const redFlagSelect = byId("rfaDocSelect");
+                    setTimeout(() => {
+                        const financialSelect = byId("financialDocSelect");
+                        const redFlagSelect = byId("rfaDocSelect");
 
-                    if (financialSelect) {
-                        financialSelect.value = doc.document_id;
-                        loadFinancialAnalysis(doc.document_id);
-                    }
+                        if (financialSelect) {
+                            financialSelect.value = doc.document_id;
+                            loadFinancialAnalysis(doc.document_id);
+                        }
 
-                    if (redFlagSelect) {
-                        redFlagSelect.value = doc.document_id;
-                    }
+                        if (redFlagSelect) {
+                            redFlagSelect.value = doc.document_id;
+                        }
 
-                    byId("financialPanel")?.scrollIntoView({
-                        behavior: "smooth",
-                        block: "start"
-                    });
-                }, 300);
-            });
+                        byId("financialPanel")?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "start"
+                        });
+                    }, 300);
+                }
+            );
+
+            const reportActions = dashboardElement(
+                "div",
+                "report-action-group"
+            );
+
+            reportActions.appendChild(openButton);
+
+            if (String(financialStatus).toLowerCase() === "completed") {
+                reportActions.appendChild(
+                    dashboardCreateActionButton("JSON ↓", () => {
+                        financialDownload("json", doc.document_id);
+                    })
+                );
+
+                reportActions.appendChild(
+                    dashboardCreateActionButton("PDF ↓", () => {
+                        financialDownload("pdf", doc.document_id);
+                    })
+                );
+            }
+
+            // Comprehensive Report PDF is available when both
+            // Financial Analysis and Red Flag Analysis are completed.
+            if (
+                String(financialStatus).toLowerCase() === "completed" &&
+                String(redFlagStatus).toLowerCase() === "completed"
+            ) {
+                const fullReportButton = dashboardCreateActionButton(
+                    "Full Report PDF ↓",
+                    () => {}
+                );
+
+                fullReportButton.addEventListener("click", event => {
+                    reportDownload(
+                        "pdf",
+                        doc.document_id,
+                        event.currentTarget
+                    );
+                });
+
+                reportActions.appendChild(fullReportButton);
+            }
 
             rows.push([
                 doc.filename || "Untitled",
                 dashboardCreateStatusBadge(doc.status),
                 dashboardCreateStatusBadge(financialStatus),
                 dashboardCreateStatusBadge(redFlagStatus),
-                openButton
+                reportActions
             ]);
         }
 
         content.appendChild(
             dashboardCreateTable(
-                ["Document", "Indexing", "Financial Analysis", "Red Flag Analysis", "Action"],
+                [
+                    "Document",
+                    "Indexing",
+                    "Financial Analysis",
+                    "Red Flag Analysis",
+                    "Action"
+                ],
                 rows
             )
         );
 
         if (!documents.length) {
-            dashboardRenderEmpty(content, "Upload a document to generate analysis.");
+            dashboardRenderEmpty(
+                content,
+                "Upload a document to generate analysis."
+            );
         }
 
+        content.appendChild(
+            dashboardElement(
+                "p",
+                "dashboard-view-note",
+                "PDF downloads financial extraction results. Full Report PDF downloads the comprehensive report with financial analysis, evidence and red-flag findings."
+            )
+        );
+
     } catch (error) {
+        console.error("Reports view error:", error);
         dashboardRenderEmpty(content, error.message);
     }
 }
@@ -3557,7 +3811,3 @@ loadDocuments = async function (...args) {
 
     return result;
 };
-
-
-
-

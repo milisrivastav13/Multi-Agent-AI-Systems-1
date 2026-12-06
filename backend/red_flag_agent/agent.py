@@ -9,7 +9,7 @@ margin declines, and unusual financial patterns.
 import asyncio
 import logging
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from backend.document_agent.extractors import extract_text
 from backend.database.db import (
@@ -64,7 +64,10 @@ RULES = [
         "category": "financial_anomaly",
         "severity": "high",
         "title": "Financial restatement mentioned",
-        "pattern": r"\b(restated|restatement of|restatement to)\b",
+        "pattern": (r"\b(?:financial statements?|accounting records?|financial results?)"
+                    r".{0,100}\b(?:restated|restatement)\b|"
+                    r"\b(?:restated|restatement)\b.{0,100}"
+                    r"\b(?:financial statements?|accounting records?|financial results?)\b"),
         "explanation": "The document refers to a financial restatement, which may indicate previously reported information was revised.",
         "recommendation": "Compare restated figures with previously reported figures and review the reason for the change.",
     },
@@ -135,7 +138,7 @@ def _add_finding(
     })
 
 
-def analyze_pages(pages: List) -> List[Dict]:
+def analyze_pages(pages: List, financial_data: Optional[Dict] = None) -> List[Dict]:
     """Analyze extracted pages and return evidence-backed findings."""
     findings = []
     seen = set()
@@ -170,6 +173,58 @@ def analyze_pages(pages: List) -> List[Dict]:
                         line, page_number,
                     )
 
+
+    # Quantitative checks based only on extracted, period-aligned values.
+    if financial_data:
+        revenue = financial_data.get("revenue", [])
+        revenue_by_period = {
+            item.get("fiscal_period"): item.get("value")
+            for item in revenue
+            if item.get("fiscal_period") and item.get("value") is not None
+        }
+        periods = sorted(revenue_by_period)
+        if len(periods) >= 2:
+            previous, latest = periods[-2], periods[-1]
+            old_value = revenue_by_period[previous]
+            new_value = revenue_by_period[latest]
+            if old_value and old_value > 0:
+                change = (new_value - old_value) / old_value * 100
+                if change <= -10:
+                    _add_finding(
+                        findings, seen,
+                        category="revenue_decline",
+                        severity="high",
+                        title="Significant year-over-year revenue decline",
+                        explanation="Extracted revenue decreased by at least 10% between reported periods.",
+                        evidence=f"Revenue changed from {old_value} ({previous}) to {new_value} ({latest}), {change:.2f}%.",
+                        page_number=None,
+                        recommendation="Review segment performance, customer demand, pricing and management commentary.",
+                    )
+
+        profits = {
+            item.get("fiscal_period"): item.get("value")
+            for item in financial_data.get("net_profit", [])
+            if item.get("fiscal_period") and item.get("value") is not None
+        }
+        common_periods = sorted(set(revenue_by_period) & set(profits))
+        if len(common_periods) >= 2:
+            old_period, new_period = common_periods[-2], common_periods[-1]
+            old_revenue, new_revenue = revenue_by_period[old_period], revenue_by_period[new_period]
+            if old_revenue and new_revenue:
+                old_margin = profits[old_period] / old_revenue
+                new_margin = profits[new_period] / new_revenue
+                if old_margin - new_margin >= 0.05:
+                    _add_finding(
+                        findings, seen,
+                        category="falling_margins",
+                        severity="medium",
+                        title="Profit margin deteriorated",
+                        explanation="Extracted net profit margin declined by at least five percentage points.",
+                        evidence=f"Net margin changed from {old_margin:.2%} ({old_period}) to {new_margin:.2%} ({new_period}).",
+                        page_number=None,
+                        recommendation="Review operating costs, pricing, exceptional items and management commentary.",
+                    )
+
     return findings
 
 
@@ -177,6 +232,7 @@ async def run_red_flag_agent(
     file_path: str,
     document_id: str,
     filename: str,
+    financial_data: Optional[Dict] = None,
 ) -> Dict:
     """
     Async agent entry point.
@@ -194,7 +250,7 @@ async def run_red_flag_agent(
 
     try:
         pages = await asyncio.to_thread(extract_text, file_path)
-        findings = analyze_pages(pages)
+        findings = analyze_pages(pages, financial_data=financial_data)
 
         summary = {
             "total_findings": len(findings),

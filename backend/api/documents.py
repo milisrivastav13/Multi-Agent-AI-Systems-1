@@ -1,5 +1,4 @@
-
-"""
+﻿"""
 Documents API Endpoints
 Handles document upload, listing, retrieval, deletion,
 document indexing, financial extraction, and Red Flag analysis.
@@ -7,8 +6,13 @@ document indexing, financial extraction, and Red Flag analysis.
 
 import asyncio
 import logging
+import re
 from pathlib import Path
 from typing import Optional
+from backend.report_agent.agent import (
+    build_comprehensive_report,
+    build_report_pdf,
+)
 
 from fastapi import (
     APIRouter,
@@ -19,7 +23,7 @@ from fastapi import (
     Query,
     status,
 )
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from backend.services.upload import process_upload, delete_file
 
@@ -447,6 +451,227 @@ async def get_document_financials(document_id: str):
 
 
 # ============================================================
+
+# ============================================================
+# DOWNLOAD FINANCIAL ANALYSIS (JSON / PDF)
+# ============================================================
+
+def _financial_report_lines(filename: str, extraction: dict) -> list[str]:
+    """Build a readable, citation-aware text representation for PDF export."""
+    result = extraction.get("result") or {}
+    lines = [
+        "FINSIGHT AI - FINANCIAL ANALYSIS REPORT",
+        f"Document: {filename}",
+        f"Company / Entity: {result.get('company_name') or 'Not identified'}",
+        f"Generated from saved extraction: {extraction.get('extracted_at') or 'Not available'}",
+        "",
+        "FINANCIAL METRICS",
+    ]
+
+    metric_labels = [
+        ("revenue", "Revenue"),
+        ("expenses", "Expenses"),
+        ("net_profit", "Net Profit"),
+        ("total_assets", "Total Assets"),
+        ("current_assets", "Current Assets"),
+        ("liabilities", "Total Liabilities"),
+        ("current_liabilities", "Current Liabilities"),
+        ("shareholders_equity", "Shareholders' Equity"),
+        ("total_debt", "Total Debt"),
+        ("operating_income", "Operating Income"),
+        ("depreciation_amortization", "Depreciation & Amortization"),
+        ("ebitda", "EBITDA / EBITDA Proxy"),
+    ]
+
+    for key, label in metric_labels:
+        entries = result.get(key) or []
+        lines.append(f"{label}:")
+        if not isinstance(entries, list):
+            entries = [entries]
+        if not entries:
+            lines.append("  Not found in the document")
+            continue
+        for item in entries:
+            if not isinstance(item, dict):
+                lines.append(f"  {item}")
+                continue
+            value = item.get("value")
+            unit = item.get("unit") or ""
+            period = item.get("fiscal_period") or "Period not identified"
+            page = item.get("page_number")
+            lines.append(f"  {period}: {value if value is not None else 'Not found'} {unit}".rstrip())
+            citation = item.get("citation") or {}
+            citation_text = citation.get("text") or item.get("raw_text")
+            if page or citation_text:
+                lines.append(f"    Source: page {page if page else 'not identified'}")
+            if citation_text:
+                lines.append(f"    Evidence: {citation_text}")
+
+    lines.extend(["", "KEY FINANCIAL RATIOS"])
+    ratios = result.get("ratios") or {}
+    for key, label in [
+        ("profit_margin", "Profit Margin"),
+        ("current_ratio", "Current Ratio"),
+        ("debt_to_equity", "Debt-to-Equity"),
+    ]:
+        value = ratios.get(key)
+        if value is None:
+            display_value = "Not available"
+        elif key == "profit_margin":
+            display_value = f"{float(value) * 100:.2f}%"
+        else:
+            display_value = f"{float(value):.4f}x"
+        lines.append(f"{label}: {display_value}")
+
+    lines.extend(["", "REVENUE TREND"])
+    trend = result.get("revenue_trend") or {}
+    if trend.get("periods") and trend.get("values"):
+        for period, value in zip(trend["periods"], trend["values"]):
+            lines.append(f"{period}: {value}")
+        lines.append(f"Direction: {trend.get('direction') or 'Not available'}")
+        lines.append(
+            "Percentage change: "
+            + str(trend.get("percentage_change")
+                  if trend.get("percentage_change") is not None
+                  else "Not available")
+        )
+    else:
+        lines.append("Not available")
+
+    lines.extend(["", "EXTRACTION NOTES"])
+    errors = result.get("extraction_errors") or []
+    if errors:
+        lines.extend(f"- {error}" for error in errors)
+    else:
+        lines.append("No extraction warnings were recorded.")
+
+    lines.extend([
+        "",
+        "Important: Values are automated extractions from the uploaded document.",
+        "Review the cited source pages before relying on any value.",
+    ])
+    return lines
+
+
+def _build_simple_pdf(lines: list[str]) -> bytes:
+    """Create a small text PDF without adding a third-party dependency."""
+    import textwrap
+
+    wrapped = []
+    for line in lines:
+        if not line:
+            wrapped.append("")
+        else:
+            wrapped.extend(textwrap.wrap(str(line), width=92) or [""])
+
+    page_lines = [wrapped[i:i + 48] for i in range(0, len(wrapped), 48)] or [[]]
+    objects = []
+    page_object_ids = []
+    next_id = 4
+
+    # Object 1: catalog, 2: pages tree, 3: Helvetica font.
+    objects.append("<< /Type /Catalog /Pages 2 0 R >>")
+    objects.append("")
+    objects.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+
+    for page in page_lines:
+        page_id = next_id
+        content_id = next_id + 1
+        next_id += 2
+        page_object_ids.append(page_id)
+
+        commands = ["BT", "/F1 9 Tf", "48 790 Td", "12 TL"]
+        for line in page:
+            safe = str(line).encode("latin-1", "replace").decode("latin-1")
+            safe = safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            commands.append(f"({safe}) Tj")
+            commands.append("T*")
+        commands.append("ET")
+        stream = "\n".join(commands).encode("latin-1")
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>"
+        )
+        objects.append(
+            f"<< /Length {len(stream)} >>\nstream\n".encode("latin-1")
+            + stream
+            + b"\nendstream"
+        )
+
+    kids = " ".join(f"{obj_id} 0 R" for obj_id in page_object_ids)
+    objects[1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_object_ids)} >>"
+
+    output = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(output))
+        output.extend(f"{index} 0 obj\n".encode("ascii"))
+        if isinstance(obj, bytes):
+            output.extend(obj)
+        else:
+            output.extend(obj.encode("latin-1"))
+        output.extend(b"\nendobj\n")
+
+    xref_offset = len(output)
+    output.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    output.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        output.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    output.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_offset}\n%%EOF".encode("ascii")
+    )
+    return bytes(output)
+
+
+@router.get("/{document_id}/financials/download")
+async def download_financial_analysis(
+    document_id: str,
+    format: str = Query(default="json", pattern="^(json|pdf)$"),
+):
+    """Download the complete saved financial extraction as JSON or PDF."""
+    document = await get_document_by_id(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    extraction = await get_financial_extraction(document_id)
+    if not extraction or extraction.get("status") != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="A completed financial extraction is required before downloading.",
+        )
+
+    filename_stem = Path(document.get("filename") or "financial-report").stem
+    safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", filename_stem).strip("_") or "financial-report"
+
+    payload = {
+        "document_id": document_id,
+        "filename": document.get("filename"),
+        "status": extraction.get("status"),
+        "extracted_at": extraction.get("extracted_at"),
+        "result": extraction.get("result") or {},
+    }
+
+    if format == "json":
+        return JSONResponse(
+            content=payload,
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe_stem}_financial_analysis.json"'
+            },
+        )
+
+    pdf_bytes = _build_simple_pdf(
+        _financial_report_lines(document.get("filename") or safe_stem, extraction)
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_stem}_financial_analysis.pdf"'
+        },
+    )
+
+
 # GET RED FLAG ANALYSIS
 # ============================================================
 
@@ -526,6 +751,148 @@ async def get_document_red_flags(document_id: str):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve Red Flag analysis.",
+        )
+
+
+# ============================================================
+# COMPREHENSIVE REPORT AGENT
+# ============================================================
+
+@router.get("/{document_id}/report")
+async def get_comprehensive_report(document_id: str):
+    """Generate a comprehensive report from saved agent outputs."""
+
+    try:
+        document = await get_document_by_id(document_id)
+
+        if not document:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Document not found.",
+            )
+
+        extraction = await get_financial_extraction(document_id)
+
+        if not extraction:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A completed financial extraction is required before generating the report.",
+            )
+
+        extraction_status = str(
+            extraction.get("status", "")
+        ).strip().lower()
+
+        if extraction_status and extraction_status not in {
+            "completed", "complete", "success", "succeeded"
+        }:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Financial extraction is not completed yet.",
+            )
+
+        red_flags = await get_red_flag_analysis(document_id)
+
+        report = build_comprehensive_report(
+            document=document,
+            extraction=extraction,
+            red_flag_analysis=red_flags,
+        )
+
+        return JSONResponse(content=report)
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        logger.exception("[report-agent] Report generation failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to generate comprehensive financial report.",
+        )
+
+
+@router.get("/{document_id}/report/download")
+async def download_comprehensive_report(
+    document_id: str,
+    format: str = Query(default="pdf", pattern="^(pdf|json)$"),
+):
+    """Download the comprehensive Report Agent output as PDF or JSON."""
+
+    try:
+        document = await get_document_by_id(document_id)
+
+        if not document:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Document not found.",
+            )
+
+        extraction = await get_financial_extraction(document_id)
+
+        if not extraction:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A completed financial extraction is required before downloading.",
+            )
+
+        extraction_status = str(
+            extraction.get("status", "")
+        ).strip().lower()
+
+        if extraction_status and extraction_status not in {
+            "completed", "complete", "success", "succeeded"
+        }:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Financial extraction is not completed yet.",
+            )
+
+        red_flags = await get_red_flag_analysis(document_id)
+
+        report = build_comprehensive_report(
+            document=document,
+            extraction=extraction,
+            red_flag_analysis=red_flags,
+        )
+
+        filename = Path(
+            document.get("filename") or "financial-report"
+        ).stem
+
+        safe_stem = (
+            re.sub(r"[^A-Za-z0-9_-]+", "_", filename).strip("_")
+            or "financial-report"
+        )
+
+        if format == "json":
+            return JSONResponse(
+                content=report,
+                headers={
+                    "Content-Disposition":
+                        f'attachment; filename="{safe_stem}_comprehensive_report.json"'
+                },
+            )
+
+        pdf_bytes = build_report_pdf(report)
+
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition":
+                    f'attachment; filename="{safe_stem}_comprehensive_report.pdf"'
+            },
+        )
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        logger.exception("[report-agent] Report download failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to generate comprehensive report download.",
         )
 
 

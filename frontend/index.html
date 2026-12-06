@@ -249,10 +249,12 @@
                         </select>
                     </div>
 
-                    <button type="button" id="financialRefreshBtn"
-                            class="financial-refresh-btn">
-                        ↻ Refresh Analysis
-                    </button>
+                    <div class="financial-toolbar-actions">
+                        <button type="button" id="financialRefreshBtn"
+                                class="financial-refresh-btn">
+                            ↻ Refresh Analysis
+                        </button>
+                    </div>
                 </div>
 
                 <div id="financialStatus" class="financial-status" role="status"
@@ -270,12 +272,28 @@
                         <span id="financialExtractedAt" class="financial-extracted-at"></span>
                     </div>
 
+                    <div class="financial-overview-strip">
+                        <div><strong id="financialCoverageCount">0 / 12</strong><span>metrics identified</span></div>
+                        <p id="financialCoverageNote">Only source-supported values are displayed.</p>
+                    </div>
+
                     <div class="financial-section-heading">
                         <h4>Financial Metrics</h4>
-                        <span>Values reported by the extraction agent</span>
+                        <span>Verified values · source period and page shown</span>
                     </div>
 
                     <div id="financialMetricGrid" class="financial-metric-grid"></div>
+
+                    <div class="financial-visual-grid">
+                        <section class="financial-visual-card">
+                            <div class="financial-section-heading"><h4>Revenue Performance</h4><span>Fiscal-year comparison</span></div>
+                            <div id="financialTrend" class="financial-trend"></div>
+                        </section>
+                        <section class="financial-visual-card">
+                            <div class="financial-section-heading"><h4>Balance Sheet Snapshot</h4><span>Comparable extracted values</span></div>
+                            <div id="financialBalanceChart" class="financial-balance-chart"></div>
+                        </section>
+                    </div>
 
                     <div class="financial-section-heading financial-ratio-heading">
                         <h4>Key Financial Ratios</h4>
@@ -284,12 +302,10 @@
 
                     <div id="financialRatioGrid" class="financial-ratio-grid"></div>
 
-                    <div class="financial-section-heading financial-trend-heading">
-                        <h4>Revenue Trend</h4>
-                        <span>Based on extracted revenue data</span>
-                    </div>
-
-                    <div id="financialTrend" class="financial-trend"></div>
+                    <details class="financial-details">
+                        <summary>Source Evidence & Citations</summary>
+                        <div id="financialCitations" class="financial-citations"></div>
+                    </details>
 
                     <div id="financialErrorsWrap" class="financial-errors-wrap"
                          style="display:none;">
@@ -310,4 +326,3 @@
 </body>
 
 </html>
-
