@@ -37,7 +37,7 @@
                 <span class="nav-label">MAIN MENU</span>
                 <a href="#" class="nav-link active">▦ <span>Overview</span></a>
                 <a href="#" class="nav-link">▤ <span>Documents</span></a>
-                <a href="research.html" class="nav-link">⌕ <span>Research</span></a>
+                <a href="#"            class="nav-link">⌕ <span>Research</span></a>
                 <a href="#" class="nav-link">◈ <span>AI Agents</span></a>
                 <a href="#" class="nav-link">▧ <span>Reports</span></a>
 
@@ -296,6 +296,53 @@
                         <h4>Extraction Notes</h4>
                         <ul id="financialErrors"></ul>
                     </div>
+                </div>
+            </section>
+
+            <!-- Research Agent Query Panel -->
+            <section class="panel ra-panel" id="raPanel" style="display:none;">
+                <div class="panel-heading">
+                    <div>
+                        <h3>Research Agent</h3>
+                        <p>Ask a question about your indexed documents. Compound questions are split automatically.</p>
+                    </div>
+                    <span class="panel-icon" style="background:#edf7f0;color:var(--green);">⌕</span>
+                </div>
+
+                <div class="financial-toolbar" style="margin-top:18px;">
+                    <div class="financial-select-wrap" style="flex:1;">
+                        <label class="rfa-label" for="raQueryInput">YOUR QUESTION</label>
+                        <input type="text" id="raQueryInput" class="ra-query-input"
+                               placeholder="e.g. What is the revenue and what is the net profit?"
+                               autocomplete="off">
+                    </div>
+                    <div class="financial-select-wrap" style="min-width:220px;">
+                        <label class="rfa-label" for="raDocSelect">DOCUMENT (optional)</label>
+                        <select id="raDocSelect" class="rfa-select">
+                            <option value="">All indexed documents</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="rfa-row rfa-actions" style="margin-top:14px;">
+                    <button type="button" id="raRunBtn" class="rfa-run-btn">⌕ Run Research Query</button>
+                    <span id="raStatus" class="rfa-status" style="display:none;"></span>
+                </div>
+
+                <div id="raFinalAnswer" class="ra-final-answer" style="display:none;"></div>
+
+                <div id="raResults" style="display:none; margin-top:24px;">
+                    <div class="financial-section-heading">
+                        <h4 id="raSubQHeading">Sub-questions</h4>
+                        <span>Automatically split from your query</span>
+                    </div>
+                    <div id="raSubQList" class="ra-subq-list"></div>
+
+                    <div class="financial-section-heading" style="margin-top:20px;">
+                        <h4>Retrieved Evidence</h4>
+                        <span>Relevant document chunks matched to each sub-question</span>
+                    </div>
+                    <div id="raChunkList" class="ra-chunk-list"></div>
                 </div>
             </section>
 

@@ -2551,3 +2551,203 @@ body.dark .dashboard-action-button:hover {
     border-color: #c5dcd0;
     background: #f5faf6;
 }
+
+/* ============================================================
+   Research Agent panel styles
+   New classes only - all other styles reuse existing .rfa-*
+   and .financial-* rules already in this file.
+   ============================================================ */
+
+.ra-query-input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--text);
+    background: var(--surface);
+    outline: none;
+    transition: border-color .2s;
+}
+
+.ra-query-input:focus {
+    border-color: var(--green);
+}
+
+.ra-subq-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.ra-subq-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--green-soft);
+    border-radius: 8px;
+    font-size: 12px;
+}
+
+.ra-subq-num {
+    font-weight: 700;
+    color: var(--green-dark);
+    min-width: 18px;
+}
+
+.ra-subq-text {
+    color: var(--text);
+    line-height: 1.5;
+}
+
+.ra-chunk-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 10px;
+    width: 100%;
+    min-width: 0;
+}
+
+.ra-chunk-group {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.ra-chunk-group-label {
+    padding: 9px 14px;
+    background: #f7faf8;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--muted);
+    font-style: italic;
+}
+
+.ra-chunk-card {
+    padding: 12px 14px;
+    border-bottom: 1px solid #f0f3f1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.ra-chunk-card:last-child {
+    border-bottom: none;
+}
+
+.ra-chunk-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.ra-chunk-doc {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--green);
+    background: var(--green-soft);
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-family: 'Manrope', monospace;
+}
+
+.ra-chunk-page {
+    font-size: 10px;
+    color: var(--muted);
+    background: #f0f3f1;
+    padding: 2px 7px;
+    border-radius: 4px;
+}
+
+.ra-chunk-body {
+    font-size: 12px;
+    color: var(--text);
+    line-height: 1.6;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    min-width: 0;
+}
+
+.ra-chunk-empty {
+    font-size: 12px;
+    color: var(--muted);
+    padding: 18px;
+    text-align: center;
+    background: #fafcfb;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    margin-top: 6px;
+}
+
+/* Dark theme */
+body.dark .ra-query-input {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
+}
+
+body.dark .ra-chunk-group-label {
+    background: #1a2920;
+}
+
+body.dark .ra-chunk-group {
+    border-color: var(--border);
+}
+
+body.dark .ra-chunk-card {
+    border-color: var(--border);
+}
+
+body.dark .ra-chunk-empty {
+    background: #1a2920;
+    border-color: var(--border);
+}
+
+/* Research Agent - Final Answer card */
+.ra-final-answer {
+    margin-top: 20px;
+    padding: 16px 18px;
+    border: 1px solid #cce8d8;
+    border-radius: 10px;
+    background: #f4fbf6;
+    color: var(--text);
+}
+
+.ra-final-answer-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--green);
+    margin-bottom: 10px;
+    display: block;
+}
+
+.ra-final-answer-text {
+    font-size: 13px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.ra-final-answer-insufficient {
+    background: #fafcfb;
+    border-color: var(--border);
+    color: var(--muted);
+}
+
+body.dark .ra-final-answer {
+    background: #192e21;
+    border-color: #2d5a3e;
+}
+
+body.dark .ra-final-answer-insufficient {
+    background: var(--surface);
+    border-color: var(--border);
+}
+

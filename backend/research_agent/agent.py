@@ -29,6 +29,7 @@ from .models import (
     SubQuestion,
     SubQuestionResult,
 )
+from .synthesiser import synthesise_answer
 
 logger = logging.getLogger(__name__)
 
@@ -240,10 +241,14 @@ def run_research_query(
         original_query=query,
         sub_questions=sub_questions,
         sub_results=sub_results,
-        final_answer=None,   # Phase 2
+        final_answer=None,
         document_id=document_id,
         errors=errors,
     )
+
+    # Phase 3: synthesise per-sub-question answers and final_answer
+    # from retrieved chunks.  No LLM required; never invents facts.
+    result = synthesise_answer(result)
 
     logger.info(
         "[research] Done. sub_questions=%d errors=%d",

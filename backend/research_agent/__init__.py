@@ -6,6 +6,7 @@ Phase 1 public API:
 """
 
 from .agent import run_research_query
+from .synthesiser import synthesise_answer
 from .retriever import build_retriever
 from .models import (
     ResearchResult,
@@ -16,6 +17,7 @@ from .models import (
 
 __all__ = [
     "run_research_query",
+    "synthesise_answer",
     "build_retriever",
     "ResearchResult",
     "RetrievedChunk",

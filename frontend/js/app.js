@@ -2581,7 +2581,8 @@ function dashboardShowView(viewName) {
         ".content-grid",
         ".recent-panel",
         "#rfaPanel",
-        "#financialPanel"
+        "#financialPanel",
+        "#raPanel"
     ];
 
     overviewSelectors.forEach(selector => {
@@ -2630,6 +2631,8 @@ function dashboardShowView(viewName) {
         renderSettingsView();
     } else if (viewName === "Help & Support") {
         renderHelpView();
+    } else if (viewName === "Research Agent") {
+        renderResearchAgentView();
     }
 }
 
@@ -3508,7 +3511,12 @@ function initializeDashboardNavigation() {
         const label = link.querySelector("span")?.textContent.trim() || link.textContent.trim();
 
         if (label === "Research") {
-            // Preserve the existing research.html navigation.
+            // Intercept Research link -> show the Research Agent panel.
+            link.setAttribute("href", "#");
+            link.addEventListener("click", function(event) {
+                event.preventDefault();
+                dashboardShowView("Research Agent");
+            });
             return;
         }
 
@@ -3518,7 +3526,8 @@ function initializeDashboardNavigation() {
             "AI Agents",
             "Reports",
             "Settings",
-            "Help & Support"
+            "Help & Support",
+            "Research Agent"
         ];
 
         if (!supportedViews.includes(label)) return;
@@ -3558,6 +3567,243 @@ loadDocuments = async function (...args) {
     return result;
 };
 
+// =============================================================================
+// RESEARCH AGENT VIEW
+// =============================================================================
 
+async function renderResearchAgentView() {
+    // The panel lives in the static HTML. Show it and wire up the form.
+    const panel = document.getElementById("raPanel");
+    if (panel) panel.style.display = "";
 
+    const docSelect = document.getElementById("raDocSelect");
+    const runBtn    = document.getElementById("raRunBtn");
+    const input     = document.getElementById("raQueryInput");
+
+    // Populate document dropdown from the existing list endpoint.
+    if (docSelect && docSelect.options.length <= 1) {
+        try {
+            const resp = await fetch(API + "/api/documents/", {
+                headers: authHeaders()
+            });
+            if (resp.ok) {
+                const data = await resp.json();
+                const docs = data.documents || [];
+                while (docSelect.options.length > 1) docSelect.remove(1);
+                docs.forEach(function(doc) {
+                    if (!doc.document_id) return;
+                    var opt = document.createElement("option");
+                    opt.value = doc.document_id;
+                    opt.textContent = doc.filename + " \u00b7 " + (doc.status || "");
+                    docSelect.appendChild(opt);
+                });
+            }
+        } catch (e) {
+            console.error("[RA] Failed to load document list:", e);
+        }
+    }
+
+    // Avoid stacking multiple click listeners if the view is revisited.
+    if (!runBtn || runBtn.dataset.raWired) return;
+    runBtn.dataset.raWired = "1";
+
+    runBtn.addEventListener("click", async function() {
+        await runResearchQuery();
+    });
+
+    input && input.addEventListener("keydown", async function(e) {
+        if (e.key === "Enter") await runResearchQuery();
+    });
+}
+
+async function runResearchQuery() {
+    const input   = document.getElementById("raQueryInput");
+    const docSel  = document.getElementById("raDocSelect");
+    const runBtn  = document.getElementById("raRunBtn");
+    const status  = document.getElementById("raStatus");
+    const results = document.getElementById("raResults");
+
+    const query = (input && input.value) ? input.value.trim() : "";
+    if (!query) {
+        raSetStatus("Please enter a question.", "error");
+        return;
+    }
+
+    const docId = docSel && docSel.value ? docSel.value : null;
+
+    if (runBtn) { runBtn.disabled = true; runBtn.textContent = "Searching..."; }
+    raSetStatus("Sending query to Research Agent...", "info");
+    if (results) results.style.display = "none";
+
+    try {
+        const body = { query: query, top_k: 5 };
+        if (docId) body.document_id = docId;
+
+        const resp = await fetch(API + "/api/research/query", {
+            method: "POST",
+            headers: Object.assign({ "Content-Type": "application/json" }, authHeaders()),
+            body: JSON.stringify(body)
+        });
+
+        const data = await resp.json();
+
+        if (!resp.ok) {
+            throw new Error(data.detail || data.message || "Research query failed.");
+        }
+
+        raRenderFinalAnswer(data);
+        raRenderResults(data);
+        raSetStatus(
+            data.sub_questions.length + " sub-question(s) processed. " +
+            (data.chunk_count || 0) + " chunk(s) retrieved.",
+            "success"
+        );
+
+    } catch (err) {
+        console.error("[RA] Query error:", err);
+        raSetStatus(err.message || "Research query failed.", "error");
+    } finally {
+        if (runBtn) {
+            runBtn.disabled = false;
+            runBtn.textContent = "\u2315 Run Research Query";
+        }
+    }
+}
+
+function raSetStatus(message, type) {
+    const el = document.getElementById("raStatus");
+    if (!el) return;
+    el.textContent = message;
+    el.style.display = "inline-block";
+    el.setAttribute("data-type", type || "info");
+}
+
+function raRenderResults(data) {
+    const results   = document.getElementById("raResults");
+    const subQList  = document.getElementById("raSubQList");
+    const chunkList = document.getElementById("raChunkList");
+    const heading   = document.getElementById("raSubQHeading");
+    if (!results || !subQList || !chunkList) return;
+
+    const subQs = data.sub_questions || [];
+    const subRs = data.sub_results  || [];
+
+    if (heading) {
+        heading.textContent = subQs.length === 1
+            ? "Sub-question"
+            : subQs.length + " Sub-questions";
+    }
+
+    // Sub-questions list
+    subQList.replaceChildren();
+    subQs.forEach(function(sq) {
+        var item = document.createElement("div");
+        item.className = "ra-subq-item";
+        var num = document.createElement("span");
+        num.className = "ra-subq-num";
+        num.textContent = (sq.index + 1) + ".";
+        var text = document.createElement("span");
+        text.className = "ra-subq-text";
+        text.textContent = sq.text;
+        item.appendChild(num);
+        item.appendChild(text);
+        subQList.appendChild(item);
+    });
+
+    // Chunks grouped by sub-question
+    chunkList.replaceChildren();
+    var totalChunks = 0;
+
+    subRs.forEach(function(sr) {
+        var chunks = sr.chunks || [];
+        if (!chunks.length) return;
+        totalChunks += chunks.length;
+
+        var group = document.createElement("div");
+        group.className = "ra-chunk-group";
+
+        var groupLabel = document.createElement("p");
+        groupLabel.className = "ra-chunk-group-label";
+        groupLabel.textContent = "\u201c" + (sr.sub_question && sr.sub_question.text ? sr.sub_question.text : "") + "\u201d";
+        group.appendChild(groupLabel);
+
+        chunks.forEach(function(chunk) {
+            var card = document.createElement("div");
+            card.className = "ra-chunk-card";
+
+            var meta = document.createElement("div");
+            meta.className = "ra-chunk-meta";
+            var docLabel = document.createElement("span");
+            docLabel.className = "ra-chunk-doc";
+            var raw = chunk.raw_metadata || {};
+            var docId = chunk.document_id || raw.document_id || "";
+            var page  = chunk.page_number || raw.page_number;
+            docLabel.textContent = docId
+                ? (docId.length > 36 ? docId.substring(0, 8) + "\u2026" : docId)
+                : "Unknown document";
+            if (page) {
+                var pageSpan = document.createElement("span");
+                pageSpan.className = "ra-chunk-page";
+                pageSpan.textContent = "p." + page;
+                meta.appendChild(docLabel);
+                meta.appendChild(pageSpan);
+            } else {
+                meta.appendChild(docLabel);
+            }
+
+            var body = document.createElement("p");
+            body.className = "ra-chunk-body";
+            body.textContent = chunk.text || "";
+
+            card.appendChild(meta);
+            card.appendChild(body);
+            group.appendChild(card);
+        });
+
+        chunkList.appendChild(group);
+    });
+
+    if (totalChunks === 0) {
+        var empty = document.createElement("p");
+        empty.className = "ra-chunk-empty";
+        empty.textContent = "No matching document content was found for this query. Try uploading and indexing a document first.";
+        chunkList.appendChild(empty);
+    }
+
+    results.style.display = "block";
+}
+
+function raRenderFinalAnswer(data) {
+    var el = document.getElementById("raFinalAnswer");
+    if (!el) return;
+
+    var answer = data.final_answer;
+
+    el.replaceChildren();
+    el.className = "ra-final-answer";
+    el.style.display = "none";
+
+    if (!answer) return;
+
+    var isInsufficient = (
+        answer.indexOf("No relevant information") !== -1 ||
+        answer.indexOf("No documents are indexed") !== -1
+    );
+
+    if (isInsufficient) {
+        el.classList.add("ra-final-answer-insufficient");
+    }
+
+    var label = document.createElement("span");
+    label.className = "ra-final-answer-label";
+    label.textContent = "RESEARCH ANSWER";
+
+    var text = document.createElement("p");
+    text.className = "ra-final-answer-text";
+    text.textContent = answer;
+
+    el.appendChild(label);
+    el.appendChild(text);
+    el.style.display = "";
+}
 
