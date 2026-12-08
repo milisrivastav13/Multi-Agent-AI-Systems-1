@@ -55,6 +55,7 @@ from sqlalchemy.orm import (
 # Document Agent imports
 # ---------------------------------------------------------------------------
 from backend.api.documents import router as documents_router
+from backend.api.research import router as research_router
 from backend.database import initialize_database
 
 
@@ -194,6 +195,7 @@ app.add_middleware(
 # Document Agent router  (/api/documents/…)
 # ---------------------------------------------------------------------------
 app.include_router(documents_router)
+app.include_router(research_router)
 
 # ---------------------------------------------------------------------------
 # Static file serving for the FinSight frontend
