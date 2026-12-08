@@ -40,6 +40,14 @@ from backend.database.db import (
 
 from backend.document_agent.workflow import run_document_workflow
 from backend.extraction_agent import extract_financials
+from backend.comparison_agent.models import ComparisonRequest
+from backend.comparison_agent.agent import (
+    ComparisonDatabaseError,
+    ComparisonNotFoundError,
+    ComparisonUnavailableError,
+    ComparisonValidationError,
+    compare_documents,
+)
 
 
 logging.basicConfig(level=logging.INFO)
@@ -403,6 +411,41 @@ async def run_document_financials(document_id: str):
 # ============================================================
 # GET FINANCIAL EXTRACTION
 # ============================================================
+
+@router.post("/compare")
+async def compare_financial_documents(request: ComparisonRequest):
+    """Compare financial extraction results for two or more documents."""
+
+    try:
+        result = await compare_documents(request)
+        return result.to_dict()
+    except ComparisonNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    except ComparisonUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        )
+    except ComparisonDatabaseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
+    except ComparisonValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except Exception:
+        logger.exception("[comparison] Unexpected comparison failure")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Financial comparison could not be completed.",
+        )
+
 
 @router.get("/{document_id}/financials")
 async def get_document_financials(document_id: str):

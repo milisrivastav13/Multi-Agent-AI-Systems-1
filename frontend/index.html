@@ -299,6 +299,47 @@
                 </div>
             </section>
 
+            <section class="panel financial-panel comparison-panel" id="comparisonPanel">
+                <div class="panel-heading financial-heading">
+                    <div>
+                        <h3>Financial Comparison</h3>
+                        <p>Compare financial performance across two uploaded documents.</p>
+                    </div>
+                    <span class="panel-icon financial-panel-icon">⚖</span>
+                </div>
+
+                <div class="comparison-toolbar">
+                    <div class="financial-select-wrap">
+                        <label class="financial-label" for="comparisonDocA">FIRST DOCUMENT</label>
+                        <select id="comparisonDocA" class="financial-select">
+                            <option value="">Loading documents...</option>
+                        </select>
+                    </div>
+                    <div class="financial-select-wrap">
+                        <label class="financial-label" for="comparisonDocB">SECOND DOCUMENT</label>
+                        <select id="comparisonDocB" class="financial-select">
+                            <option value="">Loading documents...</option>
+                        </select>
+                    </div>
+                    <button type="button" id="comparisonRunBtn" class="financial-refresh-btn">
+                        Compare Documents
+                    </button>
+                </div>
+
+                <div id="comparisonLoading" class="comparison-loading" role="status"
+                     aria-live="polite" hidden>
+                    <span class="comparison-spinner" aria-hidden="true"></span>
+                    Comparing financial data...
+                </div>
+                <div id="comparisonError" class="financial-status comparison-error"
+                     role="alert" hidden></div>
+                <div id="comparisonStatus" class="financial-status" role="status"
+                     aria-live="polite">
+                    Select two different documents to compare their saved financial data.
+                </div>
+                <div id="comparisonResults" class="comparison-results" aria-live="polite" hidden></div>
+            </section>
+
             <footer class="footer">
                 <span>© <span id="currentYear">2026</span> FinSight AI. Financial intelligence, reimagined.</span>
                 <span>Powered by Multi-Agent Intelligence</span>

@@ -30,6 +30,7 @@ const MAX_UPLOAD_SIZE = 100 * 1024 * 1024;
 let isUploading = false;
 let pollTimer = null;
 let rfaCurrentFindings = [];
+let comparisonDocuments = [];
 
 // Prevent duplicate extraction requests for the same document in this browser.
 const financialExtractionJobs = new Map();
@@ -778,6 +779,7 @@ async function loadDocuments() {
     if (!tbody) {
         await loadDocumentDropdown();
         await loadFinancialDocumentDropdown([]);
+        loadComparisonDocumentDropdowns([]);
         return;
     }
 
@@ -902,6 +904,7 @@ async function loadDocuments() {
 
         await loadDocumentDropdown(documents);
         await loadFinancialDocumentDropdown(documents);
+        loadComparisonDocumentDropdowns(documents);
 
     } catch (error) {
         console.error("Failed to load documents:", error);
@@ -926,6 +929,7 @@ async function loadDocuments() {
 
         await loadDocumentDropdown([]);
         await loadFinancialDocumentDropdown([]);
+        loadComparisonDocumentDropdowns([], "Unable to load uploaded documents.");
     }
 }
 
@@ -2374,6 +2378,413 @@ async function loadFinancialDocumentDropdown(existingDocuments) {
 }
 
 // =============================================================================
+// FINANCIAL COMPARISON
+// =============================================================================
+
+function loadComparisonDocumentDropdowns(documents, errorMessage) {
+    const selects = [byId("comparisonDocA"), byId("comparisonDocB")].filter(Boolean);
+    if (!selects.length) return;
+
+    comparisonDocuments = Array.isArray(documents)
+        ? documents.filter(doc => doc && doc.document_id)
+        : [];
+
+    selects.forEach(select => {
+        const previousValue = select.value;
+        select.replaceChildren();
+
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = errorMessage
+            ? "Unable to load documents"
+            : comparisonDocuments.length
+                ? "Choose a document..."
+                : "No uploaded documents found";
+        select.appendChild(placeholder);
+
+        comparisonDocuments.forEach(doc => {
+            const option = document.createElement("option");
+            option.value = String(doc.document_id);
+            option.textContent =
+                String(doc.filename || "Untitled document") +
+                " · " + String(doc.status || "unknown") +
+                " · " + String(doc.document_id).slice(0, 8);
+            select.appendChild(option);
+        });
+
+        select.disabled = Boolean(errorMessage) || comparisonDocuments.length === 0;
+        if (previousValue && comparisonDocuments.some(
+            doc => String(doc.document_id) === previousValue
+        )) {
+            select.value = previousValue;
+        }
+
+        if (!select.dataset.comparisonBound) {
+            select.addEventListener("change", clearComparisonOutput);
+            select.dataset.comparisonBound = "true";
+        }
+    });
+
+    const button = byId("comparisonRunBtn");
+    if (button && !button.dataset.comparisonBound) {
+        button.addEventListener("click", runFinancialComparison);
+        button.dataset.comparisonBound = "true";
+    }
+
+    if (errorMessage) setComparisonError(errorMessage);
+}
+
+function clearComparisonOutput() {
+    const error = byId("comparisonError");
+    const results = byId("comparisonResults");
+    const status = byId("comparisonStatus");
+
+    if (error) {
+        error.hidden = true;
+        error.textContent = "";
+    }
+    if (results) {
+        results.hidden = true;
+        results.replaceChildren();
+    }
+    if (status) {
+        status.hidden = false;
+        status.dataset.type = "";
+        status.textContent =
+            "Select two different documents to compare their saved financial data.";
+    }
+}
+
+function setComparisonError(message) {
+    const error = byId("comparisonError");
+    if (!error) return;
+
+    error.textContent = message;
+    error.hidden = false;
+}
+
+function comparisonDisplayValue(value, fallback = "Not provided") {
+    return value === null || value === undefined || value === ""
+        ? fallback
+        : String(value);
+}
+
+function comparisonAddLine(container, label, value, fallback) {
+    const line = document.createElement("p");
+    const title = document.createElement("strong");
+    title.textContent = label + ": ";
+    line.append(title, document.createTextNode(
+        comparisonDisplayValue(value, fallback)
+    ));
+    container.appendChild(line);
+}
+
+function comparisonAddWarnings(container, warnings, heading) {
+    if (!Array.isArray(warnings) || warnings.length === 0) return;
+
+    const section = document.createElement("div");
+    section.className = "comparison-warning";
+    const title = document.createElement("strong");
+    title.textContent = heading;
+    const list = document.createElement("ul");
+
+    warnings.forEach(warning => {
+        const item = document.createElement("li");
+        item.textContent = String(warning);
+        list.appendChild(item);
+    });
+
+    section.append(title, list);
+    container.appendChild(section);
+}
+
+function comparisonRenderValue(value) {
+    const article = document.createElement("article");
+    article.className = "comparison-value";
+    const company = document.createElement("h5");
+    const doc = comparisonDocuments.find(
+        item => String(item.document_id) === String(value.document_id)
+    );
+    company.textContent =
+        comparisonDisplayValue(value.company_name, "Company not provided") +
+        " · " +
+        (doc ? String(doc.filename || "Untitled document") :
+            "Document " + comparisonDisplayValue(value.document_id));
+    article.appendChild(company);
+
+    comparisonAddLine(article, "Fiscal period", value.fiscal_period);
+
+    let metricValue = comparisonDisplayValue(value.value);
+    const unitParts = Array.from(new Set(
+        [value.currency, value.unit].filter(Boolean).map(String)
+    ));
+    if (unitParts.length) metricValue += " " + unitParts.join(" ");
+    comparisonAddLine(article, "Reported value", metricValue);
+
+    if (value.normalized_value !== null && value.normalized_value !== undefined) {
+        let normalized = String(value.normalized_value);
+        if (value.normalized_unit) normalized += " " + value.normalized_unit;
+        comparisonAddLine(article, "Normalized value", normalized);
+    }
+    comparisonAddLine(article, "Source page", value.page_number, "Not provided");
+
+    if (value.available === false) {
+        comparisonAddLine(article, "Availability", "Unavailable");
+    }
+
+    if (value.raw_text || value.details) {
+        const evidence = document.createElement("details");
+        evidence.className = "comparison-evidence";
+        const summary = document.createElement("summary");
+        summary.textContent = "Source provenance";
+        evidence.appendChild(summary);
+
+        if (value.raw_text) {
+            const rawText = document.createElement("p");
+            rawText.textContent = String(value.raw_text);
+            evidence.appendChild(rawText);
+        }
+        if (value.details) {
+            const details = document.createElement("pre");
+            details.textContent = typeof value.details === "string"
+                ? value.details
+                : JSON.stringify(value.details, null, 2);
+            evidence.appendChild(details);
+        }
+        article.appendChild(evidence);
+    }
+
+    return article;
+}
+
+function comparisonRenderDifference(difference) {
+    const item = document.createElement("article");
+    item.className = "comparison-difference";
+    comparisonAddLine(item, "Fiscal period", difference.fiscal_period);
+    comparisonAddLine(
+        item,
+        "Compared documents",
+        [difference.company_a, difference.company_b]
+            .filter(Boolean)
+            .join(" vs "),
+        "Not provided"
+    );
+    let absolute = comparisonDisplayValue(difference.absolute_difference);
+    if (difference.comparison_unit) absolute += " " + difference.comparison_unit;
+    comparisonAddLine(item, "Absolute difference", absolute);
+
+    const percentage = difference.percentage_difference;
+    comparisonAddLine(
+        item,
+        "Percentage difference",
+        percentage === null || percentage === undefined
+            ? percentage
+            : String(percentage) + "%",
+        "Not provided"
+    );
+    comparisonAddLine(item, "Comparison basis", difference.comparison_basis);
+    if (difference.warning) {
+        comparisonAddLine(item, "Warning", difference.warning);
+    }
+    return item;
+}
+
+function renderFinancialComparison(result) {
+    const container = byId("comparisonResults");
+    if (!container) return;
+
+    container.replaceChildren();
+
+    const summary = document.createElement("div");
+    summary.className = "comparison-summary";
+    const heading = document.createElement("h4");
+    heading.textContent = "Comparison overview";
+    summary.appendChild(heading);
+
+    const companies = Array.isArray(result.companies) ? result.companies : [];
+    comparisonAddLine(
+        summary,
+        "Companies",
+        companies.join(" · "),
+        "Not provided by the API"
+    );
+
+    const returnedIds = Array.isArray(result.document_ids) ? result.document_ids : [];
+    const documentNames = returnedIds.map(id => {
+        const doc = comparisonDocuments.find(
+            item => String(item.document_id) === String(id)
+        );
+        return doc
+            ? String(doc.filename || "Untitled document")
+            : "Document " + String(id);
+    });
+    comparisonAddLine(
+        summary,
+        "Documents",
+        documentNames.join(" · "),
+        "Not provided by the API"
+    );
+    container.appendChild(summary);
+
+    comparisonAddWarnings(container, result.warnings, "Comparison warnings");
+
+    const comparisons = Array.isArray(result.comparisons)
+        ? result.comparisons
+        : [];
+    if (comparisons.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "comparison-empty";
+        empty.textContent = "The API returned no metric comparisons.";
+        container.appendChild(empty);
+    }
+
+    comparisons.forEach(comparison => {
+        const card = document.createElement("section");
+        card.className = "comparison-metric-card";
+
+        const titleRow = document.createElement("div");
+        titleRow.className = "comparison-metric-heading";
+        const title = document.createElement("h4");
+        title.textContent = comparisonDisplayValue(
+            comparison.metric_name,
+            "Unnamed metric"
+        );
+        titleRow.appendChild(title);
+        if (comparison.unavailable === true) {
+            const badge = document.createElement("span");
+            badge.className = "comparison-unavailable";
+            badge.textContent = "Unavailable";
+            titleRow.appendChild(badge);
+        }
+        card.appendChild(titleRow);
+
+        comparisonAddWarnings(card, comparison.warnings, "Metric warnings");
+
+        const values = Array.isArray(comparison.values) ? comparison.values : [];
+        if (values.length) {
+            const valuesHeading = document.createElement("h5");
+            valuesHeading.className = "comparison-subheading";
+            valuesHeading.textContent = "Values by document";
+            card.appendChild(valuesHeading);
+            const valuesGrid = document.createElement("div");
+            valuesGrid.className = "comparison-values";
+            values.forEach(value => valuesGrid.appendChild(
+                comparisonRenderValue(value)
+            ));
+            card.appendChild(valuesGrid);
+        }
+
+        const differences = Array.isArray(comparison.differences)
+            ? comparison.differences
+            : [];
+        const differencesHeading = document.createElement("h5");
+        differencesHeading.className = "comparison-subheading";
+        differencesHeading.textContent = "Differences";
+        card.appendChild(differencesHeading);
+
+        if (differences.length) {
+            differences.forEach(difference => card.appendChild(
+                comparisonRenderDifference(difference)
+            ));
+        } else {
+            const noDifference = document.createElement("p");
+            noDifference.className = "comparison-empty";
+            noDifference.textContent = comparison.unavailable === true
+                ? "No values are available for comparison."
+                : "The API returned no comparable differences for this metric.";
+            card.appendChild(noDifference);
+        }
+
+        container.appendChild(card);
+    });
+
+    container.hidden = false;
+}
+
+async function runFinancialComparison() {
+    const firstSelect = byId("comparisonDocA");
+    const secondSelect = byId("comparisonDocB");
+    const button = byId("comparisonRunBtn");
+    const loading = byId("comparisonLoading");
+    const status = byId("comparisonStatus");
+    const results = byId("comparisonResults");
+    const error = byId("comparisonError");
+
+    if (!firstSelect || !secondSelect || !button) return;
+
+    const firstId = firstSelect.value;
+    const secondId = secondSelect.value;
+    if (!firstId || !secondId) {
+        setComparisonError("Select both documents before comparing.");
+        return;
+    }
+    if (firstId === secondId) {
+        setComparisonError("Select two different documents to compare.");
+        return;
+    }
+
+    if (error) {
+        error.hidden = true;
+        error.textContent = "";
+    }
+    if (results) {
+        results.hidden = true;
+        results.replaceChildren();
+    }
+    if (status) status.hidden = true;
+    if (loading) loading.hidden = false;
+    button.disabled = true;
+    firstSelect.disabled = true;
+    secondSelect.disabled = true;
+
+    try {
+        const response = await fetch(API + "/api/documents/compare", {
+            method: "POST",
+            headers: {
+                ...authHeaders(),
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ document_ids: [firstId, secondId] })
+        });
+        const payload = await response.json().catch(() => ({}));
+
+        if (response.status === 401) {
+            sessionStorage.removeItem("finsight_access_token");
+            sessionStorage.removeItem("finsight_user");
+            window.location.replace("login.html");
+            throw new Error("Your sign-in has expired. Please sign in again.");
+        }
+        if (!response.ok) {
+            const detail = typeof payload.detail === "string"
+                ? payload.detail
+                : payload.detail
+                    ? JSON.stringify(payload.detail)
+                    : "Comparison request failed (" + response.status + ").";
+            throw new Error(detail);
+        }
+        if (!payload || !Array.isArray(payload.comparisons)) {
+            throw new Error("The Comparison API returned an unexpected response.");
+        }
+
+        renderFinancialComparison(payload);
+        if (status) {
+            status.hidden = false;
+            status.dataset.type = "success";
+            status.textContent = "Comparison completed.";
+        }
+    } catch (requestError) {
+        setComparisonError(
+            requestError.message || "Unable to complete the comparison."
+        );
+    } finally {
+        if (loading) loading.hidden = true;
+        button.disabled = false;
+        firstSelect.disabled = comparisonDocuments.length === 0;
+        secondSelect.disabled = comparisonDocuments.length === 0;
+    }
+}
+
+// =============================================================================
 // APPLICATION INITIALIZATION
 // =============================================================================
 
@@ -2417,7 +2828,8 @@ const dashboardAgentDefinitions = [
         name: "Comparison Agent",
         description: "Cross-document financial comparison",
         icon: "⚖️",
-        implemented: false
+        implemented: true,
+        available: true
     },
     {
         name: "Research Agent",
@@ -2447,6 +2859,7 @@ function dashboardElement(tag, className, text) {
 function dashboardStatusClass(status) {
     const value = String(status || "pending").toLowerCase();
 
+    if (value === "available") return "available";
     if (["completed", "indexed"].includes(value)) return "completed";
     if (["processing", "running", "uploaded"].includes(value)) return "processing";
     if (value === "failed") return "failed";
@@ -2460,6 +2873,7 @@ function dashboardStatusLabel(status) {
 
     const labels = {
         completed: "Completed",
+        available: "Available",
         indexed: "Indexed",
         processing: "Processing",
         running: "Running",
@@ -2741,7 +3155,9 @@ async function renderDynamicAgentSummary(documents) {
     for (const agent of dashboardAgentDefinitions) {
         let status = "planned";
 
-        if (agent.implemented && latestDocument) {
+        if (agent.available) {
+            status = "available";
+        } else if (agent.implemented && latestDocument) {
             if (agent.name === "Document Agent") {
                 status = latestDocument.status || "pending";
             } else {
@@ -2768,7 +3184,7 @@ async function renderDynamicAgentSummary(documents) {
             symbol,
             details,
             dashboardCreateStatusBadge(
-                agent.implemented ? status : "planned"
+                agent.available ? "available" : agent.implemented ? status : "planned"
             )
         );
 
@@ -2894,12 +3310,15 @@ async function renderAgentsView() {
         }
     ];
 
-    const plannedAgents = [
+    const availableAgents = [
         {
             name: "Comparison Agent",
-            description: "Cross-document financial comparison.",
+            description: "Compare saved financial data across two uploaded documents.",
             icon: "⚖️"
-        },
+        }
+    ];
+
+    const plannedAgents = [
         {
             name: "Research Agent",
             description: "Additional automated market research.",
@@ -3036,6 +3455,30 @@ async function renderAgentsView() {
 
     const errorPanel = dashboardElement("div", "agent-error-panel");
     content.appendChild(errorPanel);
+
+    const availableSection = dashboardElement("div", "agent-planned-section");
+    availableSection.append(
+        dashboardElement("div", "agent-section-heading", "AVAILABLE CAPABILITIES"),
+        dashboardElement(
+            "p",
+            "agent-planned-description",
+            "Run cross-document comparisons from the Financial Comparison card on Overview."
+        )
+    );
+
+    const availableGrid = dashboardElement("div", "agent-planned-grid");
+    availableAgents.forEach(agent => {
+        const card = dashboardElement("div", "agent-planned-card");
+        card.append(
+            dashboardElement("span", "agent-planned-icon", agent.icon),
+            dashboardElement("strong", "", agent.name),
+            dashboardElement("p", "", agent.description),
+            dashboardCreateStatusBadge("available")
+        );
+        availableGrid.appendChild(card);
+    });
+    availableSection.appendChild(availableGrid);
+    content.appendChild(availableSection);
 
     const plannedSection = dashboardElement("div", "agent-planned-section");
     plannedSection.append(
@@ -3481,7 +3924,7 @@ function renderHelpView() {
         ],
         [
             "Important limitation",
-            "Comparison, Research and Report agents are not marked as implemented unless their actual execution is available."
+            "The Comparison Agent is available from the Financial Comparison card. Research and Report agents are planned capabilities."
         ]
     ];
 
