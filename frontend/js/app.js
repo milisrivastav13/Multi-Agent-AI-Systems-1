@@ -3503,22 +3503,21 @@ function renderHelpView() {
 // =============================================================================
 // SIDEBAR EVENT BINDINGS
 // =============================================================================
-
 function initializeDashboardNavigation() {
     const links = document.querySelectorAll(".nav-link");
 
     links.forEach(link => {
         const label = link.querySelector("span")?.textContent.trim() || link.textContent.trim();
 
+        // Research sidebar opens the M3T3 workspace.
         if (label === "Research") {
-            // Intercept Research link -> show the Research Agent panel.
-            link.setAttribute("href", "#");
-            link.addEventListener("click", function(event) {
-                event.preventDefault();
-                dashboardShowView("Research Agent");
-            });
-            return;
-        }
+          link.setAttribute("href", "#");
+          link.addEventListener("click", function(event) {
+             event.preventDefault();
+             dashboardShowView("Research Agent");
+    });
+    return;
+}
 
         const supportedViews = [
             "Overview",
