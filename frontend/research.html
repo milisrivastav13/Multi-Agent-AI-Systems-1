@@ -50,6 +50,41 @@
                         <div class="upload-progress-wrap" id="uploadProgressWrap" hidden><div class="progress-meta"><span id="uploadProgressText">Uploading…</span><span id="uploadProgressPercent">0%</span></div><progress id="uploadProgress" max="100" value="0"></progress></div>
                         <div class="document-filters"><input id="documentSearch" class="research-input" type="search" placeholder="Search documents…" aria-label="Search documents"><select id="documentSort" class="research-select" aria-label="Sort documents"><option value="uploaded_desc">Recently uploaded</option><option value="uploaded_asc">Oldest uploaded</option><option value="name_asc">Name A–Z</option></select></div>
                         <div class="documents-list" id="documentList"><p class="muted">Select a session to view documents.</p></div>
+
+<section class="research-chat" id="researchChat">
+    <div class="chat-heading">
+        <div>
+            <p class="eyebrow">CONVERSATIONAL RESEARCH</p>
+            <h3>Ask your documents</h3>
+            <p class="muted">Ask financial questions and explore cited research.</p>
+        </div>
+    </div>
+
+    <label for="chatDocument" class="chat-label">Research source</label>
+    <select id="chatDocument" class="research-select">
+        <option value="">All indexed documents</option>
+    </select>
+
+    <div id="chatMessages" class="chat-messages" aria-live="polite">
+        <div class="chat-welcome">
+            <strong>Start your research</strong>
+            <p>Ask a question about your financial documents.</p>
+            <small>Example: What are the major financial risks mentioned in this report?</small>
+        </div>
+    </div>
+
+    <form id="researchChatForm" class="chat-form">
+        <textarea id="researchChatInput" class="research-input"
+            rows="3" maxlength="2000" required
+            placeholder="Ask a financial research question..."
+            aria-label="Research question"></textarea>
+        <div class="chat-form-footer">
+            <span class="muted">Answers are based on retrieved document content.</span>
+            <button type="submit" class="primary-button" id="researchChatSend">Ask Research</button>
+        </div>
+    </form>
+</section>
+
                     </div>
                 </section>
             </section>

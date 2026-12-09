@@ -2,12 +2,14 @@
 (() => {
     "use strict";
 
-    const API = "http://127.0.0.1:8000";
+    const API = "http://127.0.0.1:8001";
     const token = sessionStorage.getItem("finsight_access_token");
     const $ = (id) => document.getElementById(id);
     let sessions = [];
     let activeSessionId = null;
     let editingSessionId = null;
+    let activeDocuments = [];
+let chatBusy = false;
 
     if (!token) {
         window.location.replace("login.html");
@@ -131,7 +133,9 @@
         });
         try {
             const docs = await api(`/research/sessions/${activeSessionId}/documents?${params}`);
+            activeDocuments = docs;
             renderDocuments(docs);
+            populateChatDocuments(docs);
         } catch (error) {
             $("documentList").textContent = error.message;
             notice(error.message, "error");
@@ -372,7 +376,188 @@
         document.body.classList.add("dark");
         $("themeToggle").textContent = "☀";
     }
+    // M3 TASK 3 - CONVERSATIONAL RESEARCH INTERFACE
 
+function populateChatDocuments(docs) {
+    const select = $("chatDocument");
+    const previousValue = select.value;
+
+    select.replaceChildren();
+
+    const allOption = document.createElement("option");
+    allOption.value = "";
+    allOption.textContent = "All indexed documents";
+    select.appendChild(allOption);
+
+    docs.forEach(doc => {
+        const option = document.createElement("option");
+        option.value = doc.id;
+        option.textContent = doc.filename;
+        select.appendChild(option);
+    });
+
+    if (docs.some(doc => String(doc.id) === previousValue)) {
+        select.value = previousValue;
+    }
+}
+
+function addChatMessage(role, text) {
+    const message = document.createElement("article");
+    message.className = `chat-message ${role}`;
+
+    const label = document.createElement("strong");
+    label.className = "chat-message-label";
+    label.textContent = role === "user" ? "You" : "Research Assistant";
+
+    const content = document.createElement("div");
+    content.className = "chat-message-content";
+    content.textContent = text;
+
+    message.append(label, content);
+    $("chatMessages").appendChild(message);
+    $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+
+    return message;
+}
+
+function addResearchSources(message, result) {
+    const chunks = (result.sub_results || [])
+        .flatMap(item => item.chunks || []);
+
+    if (!chunks.length) return;
+
+    const sources = document.createElement("details");
+    sources.className = "chat-sources";
+
+    const summary = document.createElement("summary");
+    summary.textContent = `Sources and retrieved excerpts (${chunks.length})`;
+
+    const sourceList = document.createElement("div");
+    sourceList.className = "chat-source-list";
+
+    chunks.forEach((chunk, index) => {
+        const source = document.createElement("article");
+        source.className = "chat-source";
+
+        const metadata = chunk.raw_metadata || {};
+        const filename = metadata.original_filename ||
+            metadata.filename ||
+            chunk.document_id ||
+            "Indexed document";
+
+        const page = chunk.page_number ||
+            metadata.page_number ||
+            metadata.page ||
+            null;
+
+        const title = document.createElement("strong");
+        title.textContent = page
+            ? `${index + 1}. ${filename} — Page ${page}`
+            : `${index + 1}. ${filename}`;
+
+        const excerpt = document.createElement("p");
+        excerpt.textContent = chunk.text || "No excerpt available.";
+
+        source.append(title, excerpt);
+        sourceList.appendChild(source);
+    });
+
+    sources.append(summary, sourceList);
+    message.appendChild(sources);
+}
+
+$("researchChatForm").addEventListener("submit", async event => {
+    event.preventDefault();
+
+    if (chatBusy) return;
+
+    const question = $("researchChatInput").value.trim();
+
+    if (!question) {
+        $("researchChatInput").focus();
+        return;
+    }
+
+    chatBusy = true;
+
+    const sendButton = $("researchChatSend");
+    sendButton.disabled = true;
+    sendButton.textContent = "Researching...";
+
+    addChatMessage("user", question);
+
+    const loading = addChatMessage(
+        "assistant loading",
+        "Searching indexed documents and preparing research results..."
+    );
+
+    $("researchChatInput").value = "";
+
+    try {
+        const payload = {
+            query: question,
+            top_k: 5
+        };
+
+        const documentId = $("chatDocument").value;
+
+        if (documentId) {
+            payload.document_id = documentId;
+        }
+
+        const result = await api("/api/research/query", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload)
+        });
+
+        loading.remove();
+
+        const chunks = (result.sub_results || [])
+            .flatMap(item => item.chunks || []);
+
+        const subAnswers = (result.sub_results || [])
+            .map(item => item.answer)
+            .filter(answer => answer && answer.trim());
+
+        let responseText = "";
+
+        if (result.final_answer && result.final_answer.trim()) {
+            responseText = result.final_answer;
+        } else if (subAnswers.length) {
+            responseText = subAnswers.join("\n\n");
+        } else if (chunks.length) {
+            responseText =
+                "Research excerpts were retrieved, but a synthesized final answer is not available. Review the source excerpts below.";
+        } else {
+            responseText =
+                "No relevant indexed document content was retrieved. Try rephrasing your question or check whether your PDF has been indexed.";
+        }
+
+        const assistantMessage = addChatMessage(
+            "assistant",
+            responseText
+        );
+
+        addResearchSources(assistantMessage, result);
+
+    } catch (error) {
+        loading.remove();
+
+        addChatMessage(
+            "assistant error",
+            `Research request failed: ${error.message}`
+        );
+
+    } finally {
+        chatBusy = false;
+        sendButton.disabled = false;
+        sendButton.textContent = "Ask Research";
+        $("researchChatInput").focus();
+    }
+});
     function debounce(fn, delay) {
         let timer;
         return (...args) => {

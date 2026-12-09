@@ -61,3 +61,215 @@
 .research-notice[hidden], [hidden] { display:none !important; }
 @media (max-width: 1050px) { .research-layout { grid-template-columns:1fr; } .sessions-panel { order:1; } .session-detail-panel { order:2; } .session-list { grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); } }
 @media (max-width: 650px) { .research-heading,.detail-heading { align-items:stretch; flex-direction:column; } .research-heading .primary-button { align-self:flex-start; } .document-toolbar { align-items:flex-start; } .document-filters { flex-direction:column; } .document-filters .research-select { max-width:none; } .document-item { align-items:flex-start; flex-direction:column; } .document-actions { align-self:flex-end; } .sessions-panel,.session-detail-panel { padding:15px; } }
+
+
+.research-chat {
+    margin-top: 28px;
+    padding: 22px;
+    border: 1px solid #e1e9e4;
+    border-radius: 14px;
+    background: #fbfdfc;
+}
+
+.chat-heading {
+    margin-bottom: 20px;
+}
+
+.chat-heading h3 {
+    margin: 5px 0;
+    font-size: 21px;
+}
+
+.chat-heading p {
+    line-height: 1.5;
+}
+
+.chat-label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 650;
+    color: #43524b;
+}
+
+#chatDocument {
+    margin-bottom: 18px;
+}
+
+.chat-messages {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-height: 460px;
+    overflow-y: auto;
+    padding: 16px 4px;
+    border-top: 1px solid #e8eeea;
+    border-bottom: 1px solid #e8eeea;
+}
+
+.chat-welcome {
+    padding: 20px;
+    border: 1px dashed #cbdcd1;
+    border-radius: 10px;
+    background: #f3f9f5;
+}
+
+.chat-welcome strong {
+    color: #176344;
+}
+
+.chat-welcome p {
+    margin: 8px 0;
+}
+
+.chat-welcome small {
+    color: #718078;
+    line-height: 1.6;
+}
+
+.chat-message {
+    max-width: 92%;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid #e4ebe6;
+    background: #fff;
+    overflow-wrap: anywhere;
+}
+
+.chat-message.user {
+    align-self: flex-end;
+    background: #edf7f1;
+    border-color: #d4e9dc;
+}
+
+.chat-message.assistant {
+    align-self: flex-start;
+}
+
+.chat-message.error {
+    align-self: flex-start;
+    background: #fff3f2;
+    border-color: #f0d2cf;
+    color: #a52b23;
+}
+
+.chat-message-label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: #16865c;
+}
+
+.chat-message-content {
+    line-height: 1.7;
+    white-space: pre-wrap;
+}
+
+.chat-message.loading .chat-message-content {
+    color: #718078;
+    font-style: italic;
+}
+
+.chat-sources {
+    margin-top: 15px;
+    padding-top: 12px;
+    border-top: 1px solid #e6ece8;
+}
+
+.chat-sources summary {
+    cursor: pointer;
+    color: #16865c;
+    font-weight: 650;
+    font-size: 13px;
+}
+
+.chat-source-list {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.chat-source {
+    padding: 12px;
+    border-radius: 8px;
+    background: #f6f9f7;
+    border: 1px solid #e4ebe6;
+}
+
+.chat-source strong {
+    display: block;
+    font-size: 12px;
+    color: #176344;
+    margin-bottom: 8px;
+}
+
+.chat-source p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+}
+
+.chat-form {
+    margin-top: 16px;
+}
+
+.chat-form textarea {
+    resize: vertical;
+    min-height: 75px;
+}
+
+.chat-form-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+}
+
+.chat-form-footer .muted {
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+#researchChatSend:disabled {
+    opacity: .65;
+    cursor: wait;
+}
+
+@media (max-width: 650px) {
+    .research-chat {
+        padding: 14px;
+    }
+
+    .chat-message {
+        max-width: 100%;
+    }
+
+    .chat-form-footer {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .chat-form-footer button {
+        align-self: flex-start;
+    }
+}
+
+.chat-message-content {
+    color: #1f2937 !important;
+    background: #ffffff !important;
+}
+
+.chat-message.assistant {
+    background: #ffffff !important;
+    color: #1f2937 !important;
+}
+
+.chat-message.assistant .chat-message-content {
+    color: #1f2937 !important;
+}
+
+.chat-message.user .chat-message-content {
+    color: #ffffff !important;
+}
