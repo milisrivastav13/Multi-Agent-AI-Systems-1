@@ -177,14 +177,16 @@ def _extract_pdf(path: Path) -> List[PageText]:
                 pdf.close()
 
         except ImportError as e:
-            raise ExtractionError(
-                "OCR dependencies missing. Install pytesseract and Pillow."
-            ) from e
+            logger.warning(
+                "OCR dependencies unavailable for %s; keeping normally extracted text: %s",
+                path.name, e
+            )
 
         except Exception as e:
-            raise ExtractionError(
-                f"OCR initialization failed for '{path.name}': {e}"
-            ) from e
+            logger.warning(
+                "OCR unavailable for %s; keeping normally extracted text: %s",
+                path.name, e
+            )
 
     return pages
 

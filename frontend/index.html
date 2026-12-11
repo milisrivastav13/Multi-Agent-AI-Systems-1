@@ -14,7 +14,15 @@
 
         <aside class="sidebar">
             <div class="brand">
-                <div class="brand-icon">F</div>
+                <div class="brand-icon" aria-label="FinSight AI logo">
+                    <svg viewBox="0 0 48 48" role="img" aria-hidden="true">
+                        <defs><linearGradient id="fsLogoGradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs>
+                        <path d="M8 35V13.5C8 10.5 10.5 8 13.5 8H40" fill="none" stroke="url(#fsLogoGradient)" stroke-width="4" stroke-linecap="round"/>
+                        <path d="M8 24h13M8 35h9" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>
+                        <path d="m19 31 7-8 5 4 9-12" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                        <circle cx="40" cy="15" r="3" fill="#6ee7b7"/>
+                    </svg>
+                </div>
                 <div>
                     <h2>FinSight <span>AI</span></h2>
                     <small>Financial Intelligence</small>
@@ -29,37 +37,36 @@
                         <strong>Acme Research</strong>
                         <small>Personal workspace</small>
                     </div>
-                    <span>⌄</span>
+                    <span><i data-lucide="chevron-down"></i></span>
                 </div>
             </div>
 
-            <nav class="navigation">
+            <nav class="navigation" aria-label="Main navigation">
                 <span class="nav-label">MAIN MENU</span>
-                <a href="#" class="nav-link active">▦ <span>Overview</span></a>
-                <a href="#" class="nav-link">▤ <span>Documents</span></a>
-                <a href="research.html" class="nav-link">⌕ <span>Research</span></a>
-                <a href="#" class="nav-link">◈ <span>AI Agents</span></a>
-                <a href="#" class="nav-link">▧ <span>Reports</span></a>
+                <a href="/?view=Overview" class="nav-link active"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+                <a href="/?view=Documents" class="nav-link"><i data-lucide="files"></i><span>Documents</span></a>
+                <a href="/?view=AI%20Agents" class="nav-link"><i data-lucide="bot"></i><span>AI Agents</span></a>
+                <a href="/?view=Reports" class="nav-link"><i data-lucide="file-chart-column"></i><span>Reports</span></a>
 
                 <span class="nav-label secondary-label">PREFERENCES</span>
-                <a href="#" class="nav-link">⚙ <span>Settings</span></a>
-                <a href="#" class="nav-link">? <span>Help & Support</span></a>
+                <a href="/?view=Settings" class="nav-link"><i data-lucide="settings"></i><span>Settings</span></a>
+                <a href="/?view=Help%20%26%20Support" class="nav-link"><i data-lucide="circle-help"></i><span>Help &amp; Support</span></a>
             </nav>
 
             <div class="sidebar-bottom">
                 <div class="upgrade-card">
                     <strong>Unlock deeper insights</strong>
                     <p>Explore advanced financial intelligence.</p>
-                    <button>Explore features →</button>
+                    <button type="button">Explore features →</button>
                 </div>
                 <div class="profile">
-                    <button id="logoutButton" title="Logout">↪</button>
-                    <div class="profile-avatar">newuser</div>
+                    <button id="logoutButton" type="button" title="Logout" aria-label="Logout"><i data-lucide="log-out"></i></button>
+                    <div class="profile-avatar">USER</div>
                     <div>
-                        <strong>User</strong>
+                        <strong id="profileName">User</strong>
                         <small>Research Analyst</small>
                     </div>
-                    <span>•••</span>
+                    <span><i data-lucide="ellipsis"></i></span>
                 </div>
             </div>
         </aside>
@@ -69,7 +76,7 @@
                 <div class="breadcrumb">Workspace / <strong>Overview</strong></div>
                 <div class="top-actions">
                     <span class="system-status"><i></i> All systems operational</span>
-                    <button class="icon-button" id="themeToggle" aria-label="Toggle theme">☾</button>
+                    <button class="icon-button theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" title="Switch theme"><span class="theme-icon" aria-hidden="true">☾</span></button>
                     <button class="notification">♧</button>
                     <div class="top-avatar">USER</div>
                 </div>
@@ -108,7 +115,21 @@
                 </article>
             </section>
 
-            <section class="content-grid">
+            <section class="conversation-entry-card" aria-label="Conversational AI Agent">
+    <div class="conversation-entry-icon" aria-hidden="true">
+        <i data-lucide="messages-square"></i>
+    </div>
+    <div class="conversation-entry-copy">
+        <span class="conversation-entry-label">INTERACTIVE AI EXPERIENCE</span>
+        <h3>Conversational AI Agent</h3>
+        <p>Ask questions, explore your financial reports, and get evidence-based answers through an interactive conversation.</p>
+        <small>You can also find this feature under AI Agents.</small>
+    </div>
+    <a class="conversation-entry-link" href="research.html">
+        Start a Conversation <span aria-hidden="true">→</span>
+    </a>
+</section>
+<section class="content-grid">
                 <article class="panel upload-panel">
                     <div class="panel-heading">
                         <div>
@@ -249,10 +270,12 @@
                         </select>
                     </div>
 
-                    <button type="button" id="financialRefreshBtn"
-                            class="financial-refresh-btn">
-                        ↻ Refresh Analysis
-                    </button>
+                    <div class="financial-toolbar-actions">
+                        <button type="button" id="financialRefreshBtn"
+                                class="financial-refresh-btn">
+                            ↻ Refresh Analysis
+                        </button>
+                    </div>
                 </div>
 
                 <div id="financialStatus" class="financial-status" role="status"
@@ -270,12 +293,28 @@
                         <span id="financialExtractedAt" class="financial-extracted-at"></span>
                     </div>
 
+                    <div class="financial-overview-strip">
+                        <div><strong id="financialCoverageCount">0 / 12</strong><span>metrics identified</span></div>
+                        <p id="financialCoverageNote">Only source-supported values are displayed.</p>
+                    </div>
+
                     <div class="financial-section-heading">
                         <h4>Financial Metrics</h4>
-                        <span>Values reported by the extraction agent</span>
+                        <span>Verified values · source period and page shown</span>
                     </div>
 
                     <div id="financialMetricGrid" class="financial-metric-grid"></div>
+
+                    <div class="financial-visual-grid">
+                        <section class="financial-visual-card">
+                            <div class="financial-section-heading"><h4>Revenue Performance</h4><span>Fiscal-year comparison</span></div>
+                            <div id="financialTrend" class="financial-trend"></div>
+                        </section>
+                        <section class="financial-visual-card">
+                            <div class="financial-section-heading"><h4>Balance Sheet Snapshot</h4><span>Comparable extracted values</span></div>
+                            <div id="financialBalanceChart" class="financial-balance-chart"></div>
+                        </section>
+                    </div>
 
                     <div class="financial-section-heading financial-ratio-heading">
                         <h4>Key Financial Ratios</h4>
@@ -284,12 +323,10 @@
 
                     <div id="financialRatioGrid" class="financial-ratio-grid"></div>
 
-                    <div class="financial-section-heading financial-trend-heading">
-                        <h4>Revenue Trend</h4>
-                        <span>Based on extracted revenue data</span>
-                    </div>
-
-                    <div id="financialTrend" class="financial-trend"></div>
+                    <details class="financial-details">
+                        <summary>Source Evidence & Citations</summary>
+                        <div id="financialCitations" class="financial-citations"></div>
+                    </details>
 
                     <div id="financialErrorsWrap" class="financial-errors-wrap"
                          style="display:none;">
@@ -299,36 +336,76 @@
                 </div>
             </section>
 
-            <!-- Research Agent Query Panel -->
-            <section class="panel ra-panel" id="raPanel" style="display:none;">
+                        <!-- Research Agent Query Panel -->
+            <section class="panel ra-panel ra-premium-panel" id="raPanel">
                 <div class="panel-heading">
                     <div>
                         <h3>Research Agent</h3>
                         <p>Ask a question about your indexed documents. Compound questions are split automatically.</p>
                     </div>
-                    <span class="panel-icon" style="background:#edf7f0;color:var(--green);">⌕</span>
+                    <span class="panel-icon" title="AI Research Agent" aria-label="AI Research Agent">
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="1.8"
+         stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="10.8" cy="10.8" r="6.8"></circle>
+        <path d="m16 16 4.5 4.5"></path>
+        <path d="M8 10.8h5.6"></path>
+        <path d="M10.8 8v5.6"></path>
+    </svg>
+</span>
                 </div>
-                <a href="research.html" class="primary-button"
-                   style="display:inline-block; margin-top:16px;">
-                   Open Conversational Research Workspace
-                </a>
-                <div class="financial-toolbar" style="margin-top:18px;">
-                    <div class="financial-select-wrap" style="flex:1;">
+
+                <div class="ra-quality-wrap" aria-label="Research Agent feature status">
+                    <div class="ra-quality-heading"><div><span class="ra-kicker">QUALITY CONTROL</span><h4>Research integrity checks</h4><p>Evidence-first answers with traceable sources.</p></div><span class="ra-quality-orbit" aria-hidden="true">✦</span></div>
+                    <div class="ra-quality-grid">
+                        <div class="ra-quality-item"><span class="ra-quality-icon">↗</span><div><strong>Research execution</strong><small>Query orchestration</small></div><b class="is-improving" data-quality-key="execution">Ready</b></div>
+                        <div class="ra-quality-item"><span class="ra-quality-icon">▤</span><div><strong>Evidence retrieval</strong><small>Indexed report chunks</small></div><b class="is-improving" data-quality-key="retrieval">Ready</b></div>
+                        <div class="ra-quality-item"><span class="ra-quality-icon">#</span><div><strong>Source numbering</strong><small>Document-level references</small></div><b class="is-improving" data-quality-key="numbering">Ready</b></div>
+                        <div class="ra-quality-item"><span class="ra-quality-icon">✧</span><div><strong>Direct answer synthesis</strong><small>Evidence-based summaries</small></div><b class="is-improving" data-quality-key="synthesis">Ready</b></div>
+                        <div class="ra-quality-item"><span class="ra-quality-icon">⌕</span><div><strong>Relevant evidence filtering</strong><small>Question-aware ranking</small></div><b class="is-improving" data-quality-key="filtering">Ready</b></div>
+                        <div class="ra-quality-item"><span class="ra-quality-icon">↗</span><div><strong>Page-level citations</strong><small>Clickable evidence locations</small></div><b class="is-improving" data-quality-key="citations">Ready</b></div>
+                    </div>
+                    <p class="ra-quality-note">Quality checks update after each run. Page links jump to the indexed excerpt; confirm the cited page in the original report before relying on it.</p>
+                </div>
+
+                <div class="ra-toolbar">
+                    <div class="ra-field">
                         <label class="rfa-label" for="raQueryInput">YOUR QUESTION</label>
                         <input type="text" id="raQueryInput" class="ra-query-input"
-                               placeholder="e.g. What is the revenue and what is the net profit?"
-                               autocomplete="off">
+                            placeholder="e.g. What is the revenue and what is the net profit?"
+                            autocomplete="off">
                     </div>
-                    <div class="financial-select-wrap" style="min-width:220px;">
-                        <label class="rfa-label" for="raDocSelect">DOCUMENT (optional)</label>
-                        <select id="raDocSelect" class="rfa-select">
+
+                    <div class="ra-field ra-document-field">
+                        <label class="rfa-label" for="raDocSelect">SELECT REPORTS (optional)</label>
+                        <select id="raDocSelect" class="rfa-select" multiple size="5"
+                            aria-describedby="raDocSelectHelp">
                             <option value="">All indexed documents</option>
                         </select>
+                        <small id="raDocSelectHelp" class="ra-select-help">
+                            Select one or more reports (Ctrl/Shift-click). Leave all unselected to search every indexed report.
+                        </small>
                     </div>
                 </div>
 
-                <div class="rfa-row rfa-actions" style="margin-top:14px;">
-                    <button type="button" id="raRunBtn" class="rfa-run-btn">⌕ Run Research Query</button>
+                <div class="ra-upload-row">
+                    <div class="ra-upload-field">
+                        <label class="rfa-label" for="raUploadInput">ADD A COMPANY REPORT</label>
+                        <input type="file" id="raUploadInput"
+                            accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">
+                        <small>Supported: PDF, DOCX and TXT · Up to 100 MB</small>
+                    </div>
+                    <div class="ra-upload-actions">
+                        <button type="button" id="raUploadBtn" class="rfa-secondary-btn">Upload &amp; Index</button>
+                        <button type="button" id="raRefreshDocsBtn" class="rfa-secondary-btn">Refresh documents</button>
+                    </div>
+                </div>
+
+                <div class="rfa-row rfa-actions">
+                    <button type="button" id="raRunBtn" class="rfa-run-btn">
+                        Run Research Agent
+                    </button>
+                    <button type="button" id="raClearBtn" class="rfa-clear-btn">Clear answer</button>
                     <span id="raStatus" class="rfa-status" style="display:none;"></span>
                 </div>
 
@@ -343,12 +420,11 @@
 
                     <div class="financial-section-heading" style="margin-top:20px;">
                         <h4>Retrieved Evidence</h4>
-                        <span>Relevant document chunks matched to each sub-question</span>
+                        <span>Relevant document chunks</span>
                     </div>
                     <div id="raChunkList" class="ra-chunk-list"></div>
                 </div>
             </section>
-
             <footer class="footer">
                 <span>© <span id="currentYear">2026</span> FinSight AI. Financial intelligence, reimagined.</span>
                 <span>Powered by Multi-Agent Intelligence</span>
@@ -356,8 +432,9 @@
         </main>
     </div>
 
+    <script src="https://unpkg.com/lucide@latest"></script>
     <script src="js/app.js"></script>
+    <script>if (window.lucide) { window.lucide.createIcons(); }</script>
 </body>
 
 </html>
-

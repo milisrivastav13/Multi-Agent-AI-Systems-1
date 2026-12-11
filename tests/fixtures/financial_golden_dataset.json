@@ -1,0 +1,20 @@
+{
+  "description": "Synthetic validation fixture; not an independently verified company filing.",
+  "periods": [
+    "FY2023",
+    "FY2024",
+    "FY2025"
+  ],
+  "revenue": [
+    800.0,
+    900.0,
+    1000.0
+  ],
+  "net_profit": [
+    150.0,
+    90.0,
+    40.0
+  ],
+  "expected_latest_profit_margin": 0.05,
+  "expected_revenue_change_percent": -20.0
+}
