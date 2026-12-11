@@ -210,98 +210,78 @@ def _extract_numbers(text: str) -> List[float]:
 
 
 def _detect_unit(text: str) -> str:
+    """Detect currency and scale only from the supplied local context.
+
+    Deliberately does not guess USD/INR when a page mentions both currencies.
+    """
     sample = (text or "").lower()
+    is_inr = bool(re.search(r"\binr\b|\brs\.?\b|₹|indian rupee", sample))
+    is_usd = bool(re.search(r"\busd\b|\bus\$\b|\$", sample))
 
-    is_inr = bool(
-        re.search(
-            r"\binr\b|\brs\.?\b|₹|indian rupee",
-            sample,
-        )
+    if is_inr and is_usd:
+        return "Unknown"
+
+    currency = "INR" if is_inr else "USD" if is_usd else None
+    scale_patterns = (
+        (r"\btrillions?\b|\btrn\b", "trillions"),
+        (r"\bbillions?\b|\bbn\b", "billions"),
+        (r"\bmillions?\b|\bmm\b", "millions"),
+        (r"\bcrores?\b", "crores"),
+        (r"\blakhs?\b", "lakhs"),
+        (r"\bthousands?\b|\b000s?\b", "thousands"),
     )
+    scale = next((name for pattern, name in scale_patterns if re.search(pattern, sample)), None)
 
-    is_usd = bool(
-        re.search(
-            r"\busd\b|\bus\$\b|\$",
-            sample,
-        )
-    )
+    if scale:
+        if currency is None:
+            # Indian named scales imply INR only when the local context does
+            # not contain a conflicting currency marker.
+            if scale in {"crores", "lakhs"}:
+                currency = "INR"
+            else:
+                return "Unknown"
+        return f"{currency} {scale}"
 
-    if re.search(r"\bcrores?\b|\bcrore\b", sample):
-        return "INR crores" if is_inr or not is_usd else "USD crores"
-
-    if re.search(r"\blakhs?\b", sample):
-        return "INR lakhs" if is_inr or not is_usd else "USD lakhs"
-
-    if re.search(r"\bbillions?\b|\bbn\b", sample):
-        return "USD billions" if is_usd or not is_inr else "INR billions"
-
-    if re.search(r"\bmillions?\b|\bmm\b", sample):
-        return "USD millions" if is_usd or not is_inr else "INR millions"
-
-    if is_inr:
-        return "INR"
-
-    if is_usd:
-        return "USD"
-
-    return "Unknown"
+    return currency or "Unknown"
 
 
 def _unit_multiplier(unit: str) -> float:
-    unit = (unit or "").lower()
-
-    if "billion" in unit:
-        return 1000.0
-
-    if "lakh" in unit:
-        return 0.01
-
+    """Convert a stated amount to its currency's base units."""
+    text = (unit or "").lower()
+    for token, factor in (
+        ("trillion", 1_000_000_000_000.0),
+        ("billion", 1_000_000_000.0),
+        ("million", 1_000_000.0),
+        ("crore", 10_000_000.0),
+        ("lakh", 100_000.0),
+        ("thousand", 1_000.0),
+    ):
+        if token in text:
+            return factor
+    if text.strip() in {"inr", "usd", "eur", "gbp"}:
+        return 1.0
     return 1.0
 
 
-def _compatible_units(
-    first: Optional[str],
-    second: Optional[str],
-) -> bool:
-    if not first or not second:
+def _unit_currency(unit: Optional[str]) -> Optional[str]:
+    text = (unit or "").upper()
+    for currency in ("INR", "USD", "EUR", "GBP", "JPY", "CNY", "AUD", "CAD"):
+        if re.search(rf"\b{currency}\b", text):
+            return currency
+    return None
+
+
+def _compatible_units(first: Optional[str], second: Optional[str]) -> bool:
+    """True when both amounts use the same known currency.
+
+    Different scales are safe for ratios and can be normalized for sums.
+    """
+    if not first or not second or "unknown" in first.lower() or "unknown" in second.lower():
         return False
+    currency_a = _unit_currency(first)
+    currency_b = _unit_currency(second)
+    return currency_a is not None and currency_a == currency_b
 
-    a = first.lower()
-    b = second.lower()
-
-    if a == "unknown" or b == "unknown":
-        return False
-
-    currency_a = (
-        "INR" if "inr" in a
-        else "USD" if "usd" in a
-        else None
-    )
-
-    currency_b = (
-        "INR" if "inr" in b
-        else "USD" if "usd" in b
-        else None
-    )
-
-    if currency_a != currency_b:
-        return False
-
-    scale_a = (
-        "crores" if "crore" in a
-        else "millions" if "million" in a
-        else "billions" if "billion" in a
-        else "base"
-    )
-
-    scale_b = (
-        "crores" if "crore" in b
-        else "millions" if "million" in b
-        else "billions" if "billion" in b
-        else "base"
-    )
-
-    return scale_a == scale_b
 
 
 def _make_metric(
@@ -340,8 +320,9 @@ def _extract_years(text: str) -> List[int]:
     """
     years = []
     pattern = re.compile(
-        r"\b(20\d{2})\s*[-/]\s*(\d{2}|20\d{2})\b"
-        r"|\b(20\d{2})\b"
+        r"\b(?:FY\s*|FISCAL\s+YEAR\s*)?(20\d{2})\s*[-/]\s*(\d{2}|20\d{2})\b"
+        r"|\b(?:FY\s*|FISCAL\s+YEAR\s*)?(20\d{2})\b",
+        re.I,
     )
 
     for match in pattern.finditer(text or ""):
@@ -521,6 +502,12 @@ def _is_narrative_line(line: str) -> bool:
         "as a result of",
         "million in 20",
         "billion in 20",
+        "equal to the estimated",
+        "estimated fair value",
+        "obligations",
+        "liabilities equal",
+        "refer to note",
+        "see note",
     )
 
     return any(
@@ -605,8 +592,6 @@ def _extract_statement_metrics(
             for line in text.splitlines()
         ]
 
-        page_unit = _detect_unit(text[:1200])
-
         for line_index, line in enumerate(lines):
             if not line:
                 continue
@@ -652,15 +637,16 @@ def _extract_statement_metrics(
                 if not periods:
                     continue
 
-                unit = page_unit
-
+                # Resolve units from the local table heading and row, not
+                # unrelated narrative elsewhere on the page.
+                context_start = max(0, line_index - 8)
+                unit_context = " ".join(lines[context_start:line_index + 1])
+                unit = _detect_unit(unit_context)
                 if unit == "Unknown":
-                    if re.search(
-                        r"\binr\b|₹|\brs\.?\b|in\s+`|in\s+₹",
-                        text[:1800],
-                        re.I,
-                    ):
-                        unit = "INR crores"
+                    leading_context = " ".join(lines[:min(8, len(lines))])
+                    leading_unit = _detect_unit(leading_context)
+                    if leading_unit != "Unknown":
+                        unit = leading_unit
 
                 for value, period in zip(values, periods):
                     metric = _make_metric(
@@ -738,10 +724,9 @@ def _extract_narrative_depreciation(
                 continue
 
             count = min(len(values), len(years), 3)
-            unit = _detect_unit(text[max(0, match.start() - 120):match.start() + 420])
-
-            if unit == "Unknown":
-                unit = _detect_unit(text[:1800])
+            # Use only nearby disclosure context; page-wide currency detection
+            # can accidentally borrow a currency from a different note/table.
+            unit = _detect_unit(text[max(0, match.start() - 350):match.start() + 420])
 
             if unit == "Unknown":
                 continue
@@ -782,88 +767,72 @@ def _convert_to_common_scale(
     value: float,
     unit: str,
 ) -> Tuple[float, str]:
-    """
-    Convert values to millions for calculation.
-    """
-    unit = (unit or "").lower()
-
-    if "billion" in unit:
-        return (
-            value * 1000.0,
-            unit.replace("billions", "millions").replace(
-                "billion",
-                "million",
-            ),
-        )
-
-    if "crore" in unit:
-        return value, unit
-
-    if "million" in unit:
-        return value, unit
-
-    return value, unit
+    """Convert a financial amount to millions of its original currency."""
+    text = (unit or "").lower()
+    currency = _unit_currency(unit) or "Unknown"
+    factors = (
+        ("trillion", 1_000_000.0),
+        ("billion", 1_000.0),
+        ("crore", 10.0),
+        ("million", 1.0),
+        ("lakh", 0.1),
+        ("thousand", 0.001),
+    )
+    for token, factor in factors:
+        if token in text:
+            return value * factor, f"{currency} millions"
+    return value / 1_000_000.0, f"{currency} millions"
 
 
 def _extract_ebitda(
     operating_income: List[FinancialMetric],
     depreciation: List[FinancialMetric],
 ) -> List[FinancialMetric]:
+    """Calculate an explicitly labelled EBITDA proxy with two-source provenance."""
     results = []
-
     for op in operating_income:
-        if op.value is None or not op.fiscal_period:
+        if op.value is None or not op.fiscal_period or not op.unit:
             continue
-
-        da = _find_by_period(
-            depreciation,
-            op.fiscal_period,
-        )
-
-        if da is None or da.value is None:
+        da = _find_by_period(depreciation, op.fiscal_period)
+        if da is None or da.value is None or not da.unit:
             continue
-
         if not _compatible_units(op.unit, da.unit):
-            same_currency = (
-                op.unit
-                and da.unit
-                and ("USD" in op.unit) == ("USD" in da.unit)
-                and ("INR" in op.unit) == ("INR" in da.unit)
-            )
+            continue
 
-            if not same_currency:
-                continue
-
-        op_value, op_unit = _convert_to_common_scale(
-            op.value,
-            op.unit or "",
-        )
-
-        da_value, da_unit = _convert_to_common_scale(
-            da.value,
-            da.unit or "",
-        )
-
-        if op_unit != da_unit:
+        op_value, common_unit = _convert_to_common_scale(op.value, op.unit)
+        da_value, da_unit = _convert_to_common_scale(da.value, da.unit)
+        if common_unit != da_unit:
             continue
 
         total = op_value + da_value
-
+        citations = {
+            "page_number": op.page_number,
+            "text": (
+                f"EBITDA PROXY (not reported EBITDA): operating income "
+                f"{op.value} {op.unit} (page {op.page_number}) converted to "
+                f"{op_value:.6g} {common_unit}; plus depreciation and "
+                f"amortization {da.value} {da.unit} (page {da.page_number}) "
+                f"converted to {da_value:.6g} {common_unit}."
+            ),
+            "components": [
+                {"metric": "operating_income", "page_number": op.page_number,
+                 "raw_text": op.raw_text, "value": op.value, "unit": op.unit},
+                {"metric": "depreciation_amortization", "page_number": da.page_number,
+                 "raw_text": da.raw_text, "value": da.value, "unit": da.unit},
+            ],
+        }
         results.append(
-            _make_metric(
+            FinancialMetric(
                 value=round(total, 3),
-                period=op.fiscal_period,
-                unit=op_unit,
+                fiscal_period=op.fiscal_period,
+                unit=common_unit,
                 page_number=op.page_number,
-                raw_text=(
-                    f"EBITDA proxy = operating income {op.value} "
-                    f"+ depreciation and amortization {da.value}; "
-                    f"both normalized to {op_unit}"
-                ),
+                raw_text=citations["text"],
+                citation=citations,
             )
         )
-
     return results
+
 
 
 # ---------------------------------------------------------------------
@@ -878,62 +847,38 @@ def _compute_ratios(
     total_debt: List[FinancialMetric],
     shareholders_equity: List[FinancialMetric],
 ) -> FinancialRatios:
+    """Compute ratios only from same-period, same-currency source metrics."""
     ratios = FinancialRatios()
 
     for rev in revenue:
-        profit = _find_by_period(
-            net_profit,
-            rev.fiscal_period,
-        )
-
-        if (
-            profit
-            and rev.value
-            and profit.value is not None
-            and rev.value != 0
-            and _compatible_units(rev.unit, profit.unit)
-        ):
-            ratios.profit_margin = round(
-                profit.value / rev.value,
-                4,
-            )
-            break
+        profit = _find_by_period(net_profit, rev.fiscal_period)
+        if (profit and rev.value is not None and profit.value is not None
+                and rev.value != 0 and _compatible_units(rev.unit, profit.unit)):
+            rev_value, _ = _convert_to_common_scale(rev.value, rev.unit or "")
+            profit_value, _ = _convert_to_common_scale(profit.value, profit.unit or "")
+            if rev_value:
+                ratios.profit_margin = round(profit_value / rev_value, 4)
+                break
 
     for assets in current_assets:
-        current_liab = _find_by_period(
-            current_liabilities,
-            assets.fiscal_period,
-        )
-
-        if (
-            current_liab
-            and assets.value is not None
-            and current_liab.value
-            and _compatible_units(
-                assets.unit,
-                current_liab.unit,
-            )
-        ):
-            ratios.current_ratio = round(
-                assets.value / current_liab.value,
-                4,
-            )
-            break
+        current_liab = _find_by_period(current_liabilities, assets.fiscal_period)
+        if (current_liab and assets.value is not None and current_liab.value is not None
+                and _compatible_units(assets.unit, current_liab.unit)):
+            assets_value, _ = _convert_to_common_scale(assets.value, assets.unit or "")
+            liab_value, _ = _convert_to_common_scale(current_liab.value, current_liab.unit or "")
+            if liab_value:
+                ratios.current_ratio = round(assets_value / liab_value, 4)
+                break
 
     for debt in total_debt:
-        equity = _find_by_period(
-            shareholders_equity,
-            debt.fiscal_period,
-        )
-
-        if (
-            equity
-            and debt.value is not None
-            and equity.value
-            and _compatible_units(debt.unit, equity.unit)
-        ):
-            ratios.debt_to_equity = round(debt.value / equity.value, 4)
-            break
+        equity = _find_by_period(shareholders_equity, debt.fiscal_period)
+        if (equity and debt.value is not None and equity.value is not None
+                and _compatible_units(debt.unit, equity.unit)):
+            debt_value, _ = _convert_to_common_scale(debt.value, debt.unit or "")
+            equity_value, _ = _convert_to_common_scale(equity.value, equity.unit or "")
+            if equity_value:
+                ratios.debt_to_equity = round(debt_value / equity_value, 4)
+                break
 
     return ratios
 
@@ -1122,6 +1067,15 @@ def extract_financials(
             "EBITDA or its operating-income-plus-depreciation "
             "proxy could not be confidently calculated."
         )
+
+    if not extracted.get("net_profit"):
+        errors.append("Net Profit was not confidently extracted; profit margin cannot be calculated.")
+    if ratios.profit_margin is None:
+        errors.append("Profit Margin unavailable: same-period revenue and net profit in the same known currency are required.")
+    if ratios.current_ratio is None:
+        errors.append("Current Ratio unavailable: same-period current assets and current liabilities in the same known currency are required.")
+    if ratios.debt_to_equity is None:
+        errors.append("Debt-to-Equity unavailable: same-period total debt and shareholders' equity in the same known currency are required.")
 
     if not company_name:
         errors.append(

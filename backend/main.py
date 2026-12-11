@@ -12,6 +12,8 @@ Combines:
 # Standard-library imports
 # ---------------------------------------------------------------------------
 from datetime import datetime, timedelta, timezone
+import asyncio
+import json
 import os
 import secrets
 import hashlib
@@ -42,6 +44,7 @@ from sqlalchemy import (
     DateTime,
     Integer,
     ForeignKey,
+    Text,
 )
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -55,7 +58,10 @@ from sqlalchemy.orm import (
 # Document Agent imports
 # ---------------------------------------------------------------------------
 from backend.api.documents import router as documents_router
+from backend.api.comparison import router as comparison_router
+from backend.api.research import router as research_router
 from backend.database import initialize_database
+from backend.document_agent.pipeline import process_document
 
 
 # ===========================================================================
@@ -149,6 +155,28 @@ class ResearchDocument(Base):
     )
 
 
+
+
+class ResearchChatMessage(Base):
+    __tablename__ = "research_chat_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("research_sessions.id"), index=True, nullable=False
+    )
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), index=True, nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    result_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False
+    )
+
+
 # Create only missing FinSight tables; existing records are preserved.
 Base.metadata.create_all(engine)
 
@@ -191,9 +219,14 @@ app.add_middleware(
 )
 
 # ---------------------------------------------------------------------------
-# Document Agent router  (/api/documents/…)
+# API routers
+# Register the static /compare route before the dynamic /{document_id}
+# document routes. Otherwise FastAPI can match "compare" as a document ID
+# and return 405 before the comparison endpoint is reached.
 # ---------------------------------------------------------------------------
+app.include_router(comparison_router)
 app.include_router(documents_router)
+app.include_router(research_router)
 
 # ---------------------------------------------------------------------------
 # Static file serving for the FinSight frontend
@@ -500,6 +533,14 @@ class ResearchSessionUpdate(BaseModel):
     description: str = Field(default="", max_length=500)
 
 
+
+
+class ResearchChatRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    document_id: str | None = Field(default=None, max_length=500)
+    top_k: int = Field(default=5, ge=1, le=20)
+
+
 def _session_or_404(session_id: int, user: User, db: Session):
     item = db.query(ResearchSession).filter(
         ResearchSession.id == session_id,
@@ -511,6 +552,7 @@ def _session_or_404(session_id: int, user: User, db: Session):
 
 
 def _document_response(doc: ResearchDocument):
+    indexed_document_id = f"research-session-{doc.session_id}-document-{doc.id}"
     return {
         "id": doc.id,
         "session_id": doc.session_id,
@@ -518,6 +560,7 @@ def _document_response(doc: ResearchDocument):
         "stored_filename": doc.stored_filename,
         "content_type": doc.content_type,
         "size_bytes": doc.size_bytes,
+        "indexed_document_id": indexed_document_id,
         "uploaded_at": doc.uploaded_at.isoformat() if doc.uploaded_at else None
     }
 
@@ -531,24 +574,298 @@ def _safe_storage_path(path_value: str) -> Path:
     return candidate
 
 
-@app.post("/research/sessions", status_code=201)
-def create_research_session(
-    data: ResearchSessionCreate,
+
+
+# ===========================================================================
+# PERSISTENT, SESSION-SCOPED CONVERSATIONAL RESEARCH AGENT
+# ===========================================================================
+
+@app.get("/research/sessions/{session_id}/chat")
+def get_research_chat_history(
+    session_id: int,
     user: User = Depends(current_user),
     db: Session = Depends(get_db)
 ):
-    name = data.name.strip()
-    if not name:
-        raise HTTPException(status_code=422, detail="Session name cannot be empty")
-    item = ResearchSession(owner_id=user.id, name=name, description=data.description.strip())
-    db.add(item)
-    db.commit()
-    db.refresh(item)
-    return {
-        "id": item.id, "name": item.name, "description": item.description,
-        "created_at": item.created_at.isoformat(), "updated_at": item.updated_at.isoformat(),
-        "document_count": 0
-    }
+    _session_or_404(session_id, user, db)
+
+    rows = (
+        db.query(ResearchChatMessage)
+        .filter(
+            ResearchChatMessage.session_id == session_id,
+            ResearchChatMessage.owner_id == user.id
+        )
+        .order_by(ResearchChatMessage.id.asc())
+        .all()
+    )
+
+    messages = []
+    for row in rows:
+        try:
+            saved_result = json.loads(row.result_json or "{}")
+        except (TypeError, ValueError):
+            saved_result = {}
+
+        messages.append({
+            "id": row.id,
+            "role": row.role,
+            "content": row.content,
+            "result": saved_result,
+            "created_at": row.created_at.isoformat() if row.created_at else None
+        })
+
+    return {"messages": messages}
+
+
+
+@app.delete("/research/sessions/{session_id}/chat")
+def clear_research_chat_history(
+    session_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Delete only the authenticated user's messages in this research session."""
+    _session_or_404(session_id, user, db)
+
+    try:
+        deleted_count = (
+            db.query(ResearchChatMessage)
+            .filter(
+                ResearchChatMessage.session_id == session_id,
+                ResearchChatMessage.owner_id == user.id
+            )
+            .delete(synchronize_session=False)
+        )
+
+        db.commit()
+
+        return {
+            "success": True,
+            "deleted_count": deleted_count,
+            "message": "Conversation history cleared successfully."
+        }
+
+    except Exception:
+        db.rollback()
+        logger.exception("Unable to clear session conversation history")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to clear conversation history."
+        )
+
+@app.post("/research/sessions/{session_id}/chat")
+async def send_research_chat_message(
+    session_id: int,
+    body: ResearchChatRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    _session_or_404(session_id, user, db)
+
+    question = body.query.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+
+    session_docs = (
+        db.query(ResearchDocument)
+        .filter(
+            ResearchDocument.session_id == session_id,
+            ResearchDocument.owner_id == user.id
+        )
+        .all()
+    )
+
+    session_document_ids = [
+        f"research-session-{doc.session_id}-document-{doc.id}"
+        for doc in session_docs
+    ]
+
+    if not session_document_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload and index a PDF in this research workspace before asking questions."
+        )
+
+    selected_document_id = body.document_id
+
+    if selected_document_id and selected_document_id not in session_document_ids:
+        raise HTTPException(
+            status_code=403,
+            detail="The selected document does not belong to this research workspace."
+        )
+
+    # Treat each submitted question as an independent evidence retrieval request.
+    # Historical messages remain stored and visible, but are not injected into retrieval.
+    retrieval_query = question
+
+    try:
+        from backend.conversational_agent.agent import run_conversational_agent
+
+        response_data, assistant_text = await asyncio.to_thread(
+            run_conversational_agent,
+            retrieval_query,
+            selected_document_id,
+            session_document_ids,
+            body.top_k
+        )
+        # Persist both turns. Existing messages are never overwritten.
+        user_message = ResearchChatMessage(
+            session_id=session_id,
+            owner_id=user.id,
+            role="user",
+            content=question,
+            result_json="{}"
+        )
+        assistant_message = ResearchChatMessage(
+            session_id=session_id,
+            owner_id=user.id,
+            role="assistant",
+            content=assistant_text,
+            result_json=json.dumps(response_data, default=str)
+        )
+
+        db.add(user_message)
+        db.add(assistant_message)
+        db.commit()
+        db.refresh(assistant_message)
+
+        response_data["chat_message_id"] = assistant_message.id
+        return response_data
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Session conversational research failed")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Conversational research failed: {str(exc)[:400]}"
+        )
+
+
+
+
+@app.post("/research/sessions/{session_id}/chat")
+async def send_research_chat_message(
+    session_id: int,
+    body: ResearchChatRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    _session_or_404(session_id, user, db)
+
+    question = body.query.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+
+    session_docs = (
+        db.query(ResearchDocument)
+        .filter(
+            ResearchDocument.session_id == session_id,
+            ResearchDocument.owner_id == user.id
+        )
+        .all()
+    )
+
+    session_document_ids = [
+        f"research-session-{doc.session_id}-document-{doc.id}"
+        for doc in session_docs
+    ]
+
+    if not session_document_ids:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Upload and index a PDF in this research workspace "
+                "before asking questions."
+            )
+        )
+
+    selected_document_id = body.document_id
+
+    if (
+        selected_document_id
+        and selected_document_id not in session_document_ids
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "The selected document does not belong "
+                "to this research workspace."
+            )
+        )
+
+    try:
+        # Load only this user's messages from this research session.
+        # History provides conversational context, never evidence.
+        previous_messages = (
+            db.query(ResearchChatMessage)
+            .filter(
+                ResearchChatMessage.session_id == session_id,
+                ResearchChatMessage.owner_id == user.id
+            )
+            .order_by(ResearchChatMessage.created_at.desc())
+            .limit(8)
+            .all()
+        )
+
+        conversation_history = [
+            {
+                "role": item.role,
+                "content": item.content
+            }
+            for item in reversed(previous_messages)
+            if item.role in ("user", "assistant")
+        ]
+
+        from backend.conversational_agent.agent import (
+            run_conversational_agent
+        )
+
+        response_data, assistant_text = await asyncio.to_thread(
+            run_conversational_agent,
+            question,
+            selected_document_id,
+            session_document_ids,
+            body.top_k,
+            conversation_history
+        )
+
+        user_message = ResearchChatMessage(
+            session_id=session_id,
+            owner_id=user.id,
+            role="user",
+            content=question,
+            result_json="{}"
+        )
+
+        assistant_message = ResearchChatMessage(
+            session_id=session_id,
+            owner_id=user.id,
+            role="assistant",
+            content=assistant_text,
+            result_json=json.dumps(response_data, default=str)
+        )
+
+        db.add(user_message)
+        db.add(assistant_message)
+        db.commit()
+        db.refresh(assistant_message)
+
+        response_data["chat_message_id"] = assistant_message.id
+        return response_data
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Session conversational research failed")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Conversational research failed: {str(exc)[:400]}"
+        )
 
 
 @app.get("/research/sessions")
@@ -694,10 +1011,33 @@ async def upload_research_document(
             content_type="application/pdf", size_bytes=total
         )
         db.add(doc)
+        db.flush()
+
+        indexed_document_id = f"research-session-{doc.session_id}-document-{doc.id}"
+        indexing_result = await asyncio.to_thread(
+            process_document,
+            str(final_path),
+            indexed_document_id
+        )
+
+        if not indexing_result.success:
+            raise HTTPException(
+                status_code=422,
+                detail=f"PDF was saved temporarily but indexing failed: {indexing_result.error or indexing_result.message}"
+            )
+
         item.updated_at = datetime.now(timezone.utc)
         db.commit()
         db.refresh(doc)
-        return _document_response(doc)
+
+        response = _document_response(doc)
+        response["indexing"] = {
+            "success": True,
+            "pages_extracted": indexing_result.pages_extracted,
+            "chunks_indexed": indexing_result.chunks_indexed,
+            "message": indexing_result.message
+        }
+        return response
     except HTTPException:
         db.rollback()
         if temp_path.exists():
@@ -739,6 +1079,52 @@ def list_research_documents(
         query = query.order_by(ResearchDocument.uploaded_at.desc())
     return [_document_response(doc) for doc in query.all()]
 
+
+@app.post("/research/sessions/{session_id}/documents/{document_id}/index")
+async def index_existing_research_document(
+    session_id: int,
+    document_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    _session_or_404(session_id, user, db)
+
+    doc = db.query(ResearchDocument).filter(
+        ResearchDocument.id == document_id,
+        ResearchDocument.session_id == session_id,
+        ResearchDocument.owner_id == user.id
+    ).first()
+
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    path = _safe_storage_path(doc.storage_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Stored document file not found")
+
+    indexed_document_id = f"research-session-{doc.session_id}-document-{doc.id}"
+
+    result = await asyncio.to_thread(
+        process_document,
+        str(path),
+        indexed_document_id
+    )
+
+    if not result.success:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Document indexing failed: {result.error or result.message}"
+        )
+
+    return {
+        "success": True,
+        "document_id": doc.id,
+        "indexed_document_id": indexed_document_id,
+        "pages_extracted": result.pages_extracted,
+        "chunks_generated": result.chunks_generated,
+        "chunks_indexed": result.chunks_indexed,
+        "message": result.message
+    }
 
 @app.get("/research/documents/{document_id}/download")
 def download_research_document(

@@ -4,54 +4,137 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Manage research sessions and uploaded PDF documents in FinSight AI">
-    <title>Research Workspace | FinSight AI</title>
+    <title>Conversational Agent | FinSight AI</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/research.css">
+    <link rel="stylesheet" href="css/conversational-dark.css">
 </head>
 <body>
     <div class="app-container">
         <aside class="sidebar">
-            <div class="brand"><div class="brand-icon">F</div><div><h2>FinSight <span>AI</span></h2><small>Financial Intelligence</small></div></div>
-            <div class="workspace"><span class="workspace-label">WORKSPACE</span><div class="workspace-card"><div class="workspace-avatar">A</div><div><strong>Acme Research</strong><small>Personal workspace</small></div><span>⌄</span></div></div>
-            <nav class="navigation">
-                <span class="nav-label">MAIN MENU</span>
-                <a href="/" class="nav-link">▦ <span>Overview</span></a>
-                <a href="/" class="nav-link">▤ <span>Documents</span></a>
-                <a href="research.html" class="nav-link active">⌕ <span>Research</span></a>
-                <a href="/" class="nav-link">◈ <span>AI Agents</span></a>
-                <a href="/" class="nav-link">▧ <span>Reports</span></a>
-                <span class="nav-label secondary-label">PREFERENCES</span>
-                <a href="#" class="nav-link">⚙ <span>Settings</span></a>
-                <a href="#" class="nav-link">? <span>Help &amp; Support</span></a>
-            </nav>
-            <div class="sidebar-bottom"><div class="upgrade-card"><strong>Unlock deeper insights</strong><p>Explore advanced financial intelligence.</p><button>Explore features →</button></div>
-                <div class="profile"><button id="logoutButton" title="Logout">↪</button><div class="profile-avatar">USER</div><div><strong id="profileName">User</strong><small>Research Analyst</small></div><span>•••</span></div>
+            <div class="brand">
+                <div class="brand-icon" aria-label="FinSight AI logo">
+    <svg viewBox="0 0 48 48" role="img" aria-hidden="true">
+        <defs><linearGradient id="fsLogoGradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs>
+        <path d="M8 35V13.5C8 10.5 10.5 8 13.5 8H40" fill="none" stroke="url(#fsLogoGradient)" stroke-width="4" stroke-linecap="round"/>
+        <path d="M8 24h13M8 35h9" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="m19 31 7-8 5 4 9-12" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="40" cy="15" r="3" fill="#6ee7b7"/>
+    </svg>
+</div>
+                <div>
+                    <h2>FinSight <span>AI</span></h2>
+                    <small>Financial Intelligence</small>
+                </div>
+            </div>
+
+            <div class="workspace">
+                <span class="workspace-label">WORKSPACE</span>
+                <div class="workspace-card">
+                    <div class="workspace-avatar">A</div>
+                    <div>
+                        <strong>Acme Research</strong>
+                        <small>Personal workspace</small>
+                    </div>
+                    <span><i data-lucide="chevron-down"></i></span>
+                </div>
+            </div>
+
+            <nav class="navigation" aria-label="Main navigation">
+    <span class="nav-label">MAIN MENU</span>
+    <a href="/?view=Overview" class="nav-link"><i data-lucide="layout-dashboard"></i><span>Overview</span></a>
+    <a href="/?view=Documents" class="nav-link"><i data-lucide="files"></i><span>Documents</span></a>
+    <a href="/#raPanel" class="nav-link"><i data-lucide="search"></i><span>Research Agent</span></a>
+    <a href="/?view=AI%20Agents" class="nav-link"><i data-lucide="bot"></i><span>AI Agents</span></a>
+    <a href="/research.html" class="nav-link active" aria-current="page"><i data-lucide="messages-square"></i><span>Conversational Agent</span></a>
+    <a href="/?view=Reports" class="nav-link"><i data-lucide="file-chart-column"></i><span>Reports</span></a>
+    <span class="nav-label secondary-label">PREFERENCES</span>
+    <a href="/?view=Settings" class="nav-link"><i data-lucide="settings"></i><span>Settings</span></a>
+    <a href="/?view=Help%20%26%20Support" class="nav-link"><i data-lucide="circle-help"></i><span>Help &amp; Support</span></a>
+</nav>
+
+            <div class="sidebar-bottom">
+                <div class="upgrade-card">
+                    <strong>Unlock deeper insights</strong>
+                    <p>Explore advanced financial intelligence.</p>
+                    <button type="button">Explore features →</button>
+                </div>
+                <div class="profile">
+                    <button id="logoutButton" type="button" title="Logout" aria-label="Logout"><i data-lucide="log-out"></i></button>
+                    <div class="profile-avatar">USER</div>
+                    <div>
+                        <strong id="profileName">User</strong>
+                        <small>Research Analyst</small>
+                    </div>
+                    <span><i data-lucide="ellipsis"></i></span>
+                </div>
             </div>
         </aside>
         <main class="main-content research-main">
-            <header class="topbar"><div class="breadcrumb">Workspace / <strong>Research</strong></div><div class="top-actions"><span class="system-status"><i></i> All systems operational</span><button class="icon-button" id="themeToggle" aria-label="Toggle theme">☾</button><div class="top-avatar">USER</div></div></header>
+            <header class="topbar"><div class="breadcrumb">Workspace / <strong>Conversational Agent</strong></div><div class="top-actions"><span class="system-status"><i></i> All systems operational</span><button class="icon-button theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" title="Switch theme"><span class="theme-icon" aria-hidden="true">☾</span></button><div class="top-avatar">USER</div></div></header>
             <section class="research-heading">
                 <div><p class="eyebrow">RESEARCH WORKSPACE</p><h1>Research sessions</h1><p class="welcome-description">Create focused workspaces and keep their PDF documents organized.</p></div>
-                <button class="primary-button" id="newSessionButton">＋ New session</button>
+                <a class="secondary-button" href="/" style="text-decoration:none;">← Back to Dashboard</a>
+                <button class="primary-button" id="newSessionButton"><i data-lucide="plus"></i> New session</button>
             </section>
             <div id="researchNotice" class="research-notice" role="status" aria-live="polite" hidden></div>
             <section class="research-layout">
                 <aside class="panel sessions-panel">
-                    <div class="research-panel-heading"><div><h3>Your sessions</h3><p id="sessionCount">Loading sessions…</p></div></div>
-                    <input id="sessionSearch" class="research-input" type="search" placeholder="Search sessions…" aria-label="Search sessions">
-                    <div class="research-filter-row"><label for="sessionSort">Sort</label><select id="sessionSort" class="research-select"><option value="updated_desc">Recently updated</option><option value="created_desc">Newest created</option><option value="created_asc">Oldest created</option><option value="name_asc">Name A–Z</option></select></div>
-                    <div id="sessionList" class="session-list"><p class="muted">Loading…</p></div>
+                    <div class="research-panel-heading"><div><h3>Your sessions</h3><p id="sessionCount">Loading sessions...</p></div></div>
+                    <input id="sessionSearch" class="research-input" type="search" placeholder="Search sessions..." aria-label="Search sessions">
+                    <div class="research-filter-row"><label for="sessionSort">Sort</label><select id="sessionSort" class="research-select"><option value="updated_desc">Recently updated</option><option value="created_desc">Newest created</option><option value="created_asc">Oldest created</option><option value="name_asc">Name A-Z</option></select></div>
+                    <div id="sessionList" class="session-list"><p class="muted">Loading...</p></div>
                 </aside>
                 <section class="panel session-detail-panel">
-                    <div id="noSession" class="empty-workspace"><div class="empty-icon">⌕</div><h2>Select a research session</h2><p>Choose a session on the left or create a new one to start organizing documents.</p><button class="primary-button" id="emptyNewSession">＋ Create session</button></div>
+                    <div id="noSession" class="empty-workspace"><div class="empty-icon"><i data-lucide="search"></i></div><h2>Select a research session</h2><p>Choose a session on the left or create a new one to start organizing documents.</p><button class="primary-button" id="emptyNewSession"><i data-lucide="plus"></i> Create session</button></div>
                     <div id="sessionDetail" hidden>
                         <div class="detail-heading"><div><p class="eyebrow">ACTIVE SESSION</p><h2 id="activeSessionName"></h2><p id="activeSessionDescription" class="muted"></p></div><div class="detail-actions"><button class="secondary-button" id="renameSessionButton">Rename / Edit</button><button class="danger-button" id="deleteSessionButton">Delete session</button></div></div>
-                        <div class="document-toolbar"><div><h3>Session documents</h3><p id="documentCount" class="muted">0 documents</p></div><label class="primary-button upload-label" for="researchFileInput">＋ Upload PDF</label><input id="researchFileInput" type="file" accept="application/pdf,.pdf" hidden></div>
-                        <div class="upload-progress-wrap" id="uploadProgressWrap" hidden><div class="progress-meta"><span id="uploadProgressText">Uploading…</span><span id="uploadProgressPercent">0%</span></div><progress id="uploadProgress" max="100" value="0"></progress></div>
-                        <div class="document-filters"><input id="documentSearch" class="research-input" type="search" placeholder="Search documents…" aria-label="Search documents"><select id="documentSort" class="research-select" aria-label="Sort documents"><option value="uploaded_desc">Recently uploaded</option><option value="uploaded_asc">Oldest uploaded</option><option value="name_asc">Name A–Z</option></select></div>
+                        <div class="document-toolbar"><div><h3>Session documents</h3><p id="documentCount" class="muted">0 documents</p></div><label class="primary-button upload-label" for="researchFileInput"><i data-lucide="plus"></i> Upload PDF</label><input id="researchFileInput" type="file" accept="application/pdf,.pdf" hidden></div>
+                        <div class="upload-progress-wrap" id="uploadProgressWrap" hidden><div class="progress-meta"><span id="uploadProgressText">Uploading...</span><span id="uploadProgressPercent">0%</span></div><progress id="uploadProgress" max="100" value="0"></progress></div>
+                        <div class="document-filters"><input id="documentSearch" class="research-input" type="search" placeholder="Search documents..." aria-label="Search documents"><select id="documentSort" class="research-select" aria-label="Sort documents"><option value="uploaded_desc">Recently uploaded</option><option value="uploaded_asc">Oldest uploaded</option><option value="name_asc">Name A-Z</option></select></div>
                         <div class="documents-list" id="documentList"><p class="muted">Select a session to view documents.</p></div>
+
+
+
                     </div>
                 </section>
+            </section>
+            <section class="panel research-chat" id="researchChat">
+                <div class="chat-heading">
+                    <div>
+                        <p class="eyebrow">CONVERSATIONAL AGENT</p>
+                        <h3>Ask your documents</h3>
+                        <p class="muted">Ask financial questions and explore cited research.</p>
+                    </div>
+                    <button
+                        type="button"
+                        class="clear-conversation-button"
+                        id="clearConversationButton"
+                        title="Clear saved conversation"
+                        aria-label="Clear conversation">
+                        <i data-lucide="trash-2" aria-hidden="true"></i>
+                        <span>Clear Conversation</span>
+                    </button>
+                </div>
+                <label for="chatDocument" class="chat-label">Research source</label>
+                <select id="chatDocument" class="research-select">
+                    <option value="">All indexed documents</option>
+                </select>
+                <div id="chatMessages" class="chat-messages" aria-live="polite">
+                    <div class="chat-welcome">
+                        <strong>Start your conversation</strong>
+                        <p>Ask a question about your financial documents.</p>
+                        <small>Example: What are the major financial risks mentioned in this report?</small>
+                    </div>
+                </div>
+                <form id="researchChatForm" class="chat-form">
+                    <textarea id="researchChatInput" class="research-input" rows="3" maxlength="2000" required
+                        placeholder="Ask the Conversational Agent..." aria-label="Message to Conversational Agent"></textarea>
+                    <div class="chat-form-footer">
+                        <span class="muted">Answers are based on retrieved document content.</span>
+                        <button type="submit" class="primary-button" id="researchChatSend">Send message</button>
+                    </div>
+                </form>
             </section>
             <footer class="footer"><span>© 2026 FinSight AI. Financial intelligence, reimagined.</span><span>Research workspace</span></footer>
         </main>
@@ -64,6 +147,8 @@
             <div class="dialog-actions"><button type="button" class="secondary-button" id="cancelDialog">Cancel</button><button type="submit" class="primary-button" id="saveSessionButton">Create session</button></div>
         </form>
     </dialog>
+    <script src="https://unpkg.com/lucide@latest"></script>
     <script src="js/research.js"></script>
+    <script>if (window.lucide) { window.lucide.createIcons(); }</script>
 </body>
 </html>

@@ -21,7 +21,7 @@
 
 "use strict";
 
-const API = "http://127.0.0.1:8000";
+const API = "http://127.0.0.1:8001";
 
 const DOC_AGENT_MAX_SIZE = 100 * 1024 * 1024;
 const MAX_UPLOAD_SIZE = 100 * 1024 * 1024;
@@ -185,24 +185,24 @@ if (logoutButton) {
 const themeToggle = byId("themeToggle");
 
 if (themeToggle) {
+    const updateThemeToggle = () => {
+        const isDark = document.body.classList.contains("dark");
+        const icon = themeToggle.querySelector(".theme-icon");
+        if (icon) icon.textContent = isDark ? "\u2600" : "\u263e";
+        themeToggle.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
+        themeToggle.setAttribute("title", isDark ? "Switch to light mode" : "Switch to dark mode");
+    };
+
     if (localStorage.getItem("finsight-theme") === "dark") {
         document.body.classList.add("dark");
-        themeToggle.textContent = "\u2600";
     }
+    updateThemeToggle();
 
     themeToggle.addEventListener("click", function () {
         document.body.classList.toggle("dark");
-
         const isDark = document.body.classList.contains("dark");
-
-        themeToggle.textContent = isDark
-            ? "\u2600"
-            : "\u263e";
-
-        localStorage.setItem(
-            "finsight-theme",
-            isDark ? "dark" : "light"
-        );
+        localStorage.setItem("finsight-theme", isDark ? "dark" : "light");
+        updateThemeToggle();
     });
 }
 
@@ -2762,6 +2762,1114 @@ function dashboardCreateActionButton(label, callback) {
     return button;
 }
 
+
+
+
+async function renderComparisonView() {
+    const container = dashboardGetViewContainer();
+
+    const { panel, content } = dashboardCreatePanel(
+        "Financial Comparison Studio",
+        "Explore company benchmarks and year-wise financial performance using uploaded reports."
+    );
+
+    container.appendChild(panel);
+
+    let comparisonMode = "company";
+    const selectedDocuments = new Set();
+    let loadedDocuments = [];
+
+    const hero = dashboardElement("section", "comparison-hero");
+    const heroIcon = dashboardElement("div", "comparison-hero-icon");
+    heroIcon.setAttribute("aria-hidden", "true");
+    heroIcon.innerHTML = `
+        <svg viewBox="0 0 48 48" role="img" aria-label="Financial technology">
+            <path d="M9 13h10l5 6h10" fill="none" stroke="currentColor"
+                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M9 35h10l5-6h10" fill="none" stroke="currentColor"
+                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M24 19v10M34 19v10" fill="none" stroke="#45D6B0"
+                stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="9" cy="13" r="3" fill="#45D6B0"/>
+            <circle cx="9" cy="35" r="3" fill="#45D6B0"/>
+            <circle cx="34" cy="19" r="3" fill="#45D6B0"/>
+            <circle cx="34" cy="29" r="3" fill="#45D6B0"/>
+            <path d="M17 24h14" stroke="currentColor" stroke-width="2.4"
+                stroke-linecap="round"/>
+            <circle cx="24" cy="24" r="4" fill="#45D6B0"/>
+        </svg>
+    `;
+    const heroText = dashboardElement("div", "comparison-hero-text");
+
+    heroText.append(
+        dashboardElement("h2", "", "Turn financial reports into meaningful insights"),
+        dashboardElement(
+            "p",
+            "",
+            "Choose how you want to compare your financial documents."
+        )
+    );
+
+    hero.append(heroIcon, heroText);
+
+    const modeHeading = dashboardElement(
+        "h3",
+        "comparison-section-heading",
+        "Choose comparison type"
+    );
+
+    const modeGrid = dashboardElement("div", "comparison-mode-grid");
+
+    function createModeCard(mode, icon, title, description, tag) {
+        const card = dashboardElement(
+            "button",
+            "comparison-mode-card"
+        );
+
+        card.type = "button";
+        card.dataset.mode = mode;
+
+        const iconBox = dashboardElement(
+            "span",
+            "comparison-mode-icon",
+            icon
+        );
+
+        const tagBox = dashboardElement(
+            "span",
+            "comparison-mode-tag",
+            tag
+        );
+
+        const titleNode = dashboardElement("strong", "", title);
+        const descriptionNode = dashboardElement("span", "", description);
+        const arrow = dashboardElement("span", "comparison-mode-arrow", "→");
+
+        card.append(iconBox, tagBox, titleNode, descriptionNode, arrow);
+
+        card.addEventListener("click", () => {
+            comparisonMode = mode;
+            selectedDocuments.clear();
+            updateModeUI();
+            updateSelectionUI();
+            dashboardRenderEmpty(
+                resultArea,
+                "Choose your documents and start the comparison."
+            );
+        });
+
+        return card;
+    }
+
+    const companyModeCard = createModeCard(
+        "company",
+        "▦",
+        "Company Benchmarking",
+        "Compare different companies using their financial reports, revenue, profitability and assets.",
+        "CROSS-COMPANY"
+    );
+
+    const yearModeCard = createModeCard(
+        "year",
+        "◷",
+        "Year-wise Analysis",
+        "Compare annual reports of the same company across different financial years.",
+        "YEAR-ON-YEAR"
+    );
+
+    modeGrid.append(companyModeCard, yearModeCard);
+
+    const modeHint = dashboardElement(
+        "div",
+        "comparison-mode-hint"
+    );
+
+    const modeHintIcon = dashboardElement("span", "", "ⓘ");
+    const modeHintText = dashboardElement(
+        "span",
+        "",
+        "Select reports from different companies for benchmarking."
+    );
+
+    modeHint.append(modeHintIcon, modeHintText);
+
+    const selectionSection = dashboardElement(
+        "section",
+        "comparison-selection-section"
+    );
+
+    const selectionHeader = dashboardElement(
+        "div",
+        "comparison-selection-header"
+    );
+
+    const selectionTitle = dashboardElement(
+        "h3",
+        "comparison-section-heading",
+        "Select financial reports"
+    );
+
+    const selectionCount = dashboardElement(
+        "span",
+        "comparison-selection-count",
+        "0 selected"
+    );
+
+    selectionHeader.append(selectionTitle, selectionCount);
+
+    const selectionDescription = dashboardElement(
+        "p",
+        "comparison-selection-description",
+        "Choose at least two reports. Each card shows the available document and extraction information."
+    );
+
+    const cardsGrid = dashboardElement(
+        "div",
+        "comparison-document-grid"
+    );
+
+    const controls = dashboardElement(
+        "div",
+        "comparison-controls"
+    );
+
+    const runButton = dashboardCreateActionButton(
+        "Run financial comparison",
+        async () => {
+            const ids = Array.from(selectedDocuments);
+
+            if (ids.length < 2) {
+                dashboardRenderEmpty(
+                    resultArea,
+                    "Select at least two financial reports."
+                );
+                return;
+            }
+
+            runButton.disabled = true;
+            runButton.textContent = "Analysing reports...";
+
+            dashboardRenderEmpty(
+                resultArea,
+                "Cross-referencing extracted financial information..."
+            );
+
+            try {
+                const response = await fetch(
+                    API + "/api/documents/compare",
+                    {
+                        method: "POST",
+                        headers: {
+                            ...authHeaders(),
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            document_ids: ids,
+                            comparison_mode: comparisonMode
+                        })
+                    }
+                );
+
+                const payload = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    throw new Error(
+                        typeof payload.detail === "string"
+                            ? payload.detail
+                            : "Comparison failed (" + response.status + ")."
+                    );
+                }
+
+                renderComparisonResults(resultArea, payload);
+
+            } catch (error) {
+                console.error("Comparison Agent:", error);
+
+                dashboardRenderEmpty(
+                    resultArea,
+                    error.message || "Unable to complete the comparison."
+                );
+
+            } finally {
+                runButton.disabled = selectedDocuments.size < 2;
+                runButton.textContent = "Run financial comparison";
+            }
+        }
+    );
+
+    runButton.disabled = true;
+    controls.appendChild(runButton);
+
+    selectionSection.append(
+        selectionHeader,
+        selectionDescription,
+        cardsGrid,
+        controls
+    );
+
+    const resultArea = dashboardElement(
+        "div",
+        "comparison-results"
+    );
+
+    const integrityNote = dashboardElement(
+        "div",
+        "comparison-integrity-note"
+    );
+
+    integrityNote.append(
+        dashboardElement("span", "", "✓"),
+        dashboardElement(
+            "span",
+            "",
+            "Evidence-first comparison · Missing values remain unavailable · Currency conversions are never guessed."
+        )
+    );
+
+    content.append(
+        hero,
+        modeHeading,
+        modeGrid,
+        modeHint,
+        selectionSection,
+        integrityNote,
+        resultArea
+    );
+
+    function updateModeUI() {
+        companyModeCard.classList.toggle(
+            "is-active",
+            comparisonMode === "company"
+        );
+
+        yearModeCard.classList.toggle(
+            "is-active",
+            comparisonMode === "year"
+        );
+
+        modeHintText.textContent = comparisonMode === "company"
+            ? "Select reports belonging to different companies. The agent will compare their available financial metrics."
+            : "Select reports belonging to the same company and covering at least two distinct financial years.";
+
+        selectionDescription.textContent = comparisonMode === "company"
+            ? "Choose reports from different companies for side-by-side benchmarking."
+            : "Choose multiple annual reports from the same company. The reporting years will be verified from extracted data.";
+    }
+
+    function updateSelectionUI() {
+        const count = selectedDocuments.size;
+
+        selectionCount.textContent =
+            count + (count === 1 ? " report selected" : " reports selected");
+
+        runButton.disabled = count < 2;
+
+        cardsGrid.querySelectorAll(".comparison-document-card").forEach(card => {
+            const isSelected = selectedDocuments.has(card.dataset.documentId);
+
+            card.classList.toggle("is-selected", isSelected);
+            card.setAttribute("aria-pressed", String(isSelected));
+
+            const indicator = card.querySelector(
+                ".comparison-selection-indicator"
+            );
+
+            if (indicator) {
+                indicator.textContent = isSelected ? "✓ Selected" : "+ Select";
+            }
+        });
+    }
+
+    function createDocumentCard(doc) {
+        const id = doc.document_id || doc.id;
+
+        if (!id) return null;
+
+        const filename = doc.filename || "Untitled financial report";
+        const rawCompany = doc.company_name || doc.company;
+        const company = rawCompany && String(rawCompany).trim()
+            ? String(rawCompany).trim()
+            : "";
+
+        const status = String(
+            doc.extraction_status ||
+            doc.financial_extraction_status ||
+            doc.extraction_status_label ||
+            doc.status ||
+            "Status not provided"
+        );
+
+        const statusClass = status.toLowerCase().replace(
+            /[^a-z0-9_-]/g,
+            "-"
+        );
+
+        const card = dashboardElement(
+            "button",
+            "comparison-document-card"
+        );
+
+        card.type = "button";
+        card.dataset.documentId = String(id);
+        card.setAttribute("aria-pressed", "false");
+
+        const top = dashboardElement("div", "comparison-card-top");
+
+        const fileIcon = dashboardElement(
+            "span",
+            "comparison-file-icon",
+            "PDF"
+        );
+
+        const indicator = dashboardElement(
+            "span",
+            "comparison-selection-indicator",
+            "+ Select"
+        );
+
+        top.append(fileIcon, indicator);
+
+        const companyNode = company
+            ? dashboardElement("span", "comparison-card-company", company)
+            : null;
+
+        const filenameNode = dashboardElement(
+            "span",
+            "comparison-card-filename",
+            filename
+        );
+
+        const statusRow = dashboardElement(
+            "div",
+            "comparison-card-status-row"
+        );
+
+        const statusLabel = dashboardElement(
+            "span",
+            "comparison-card-status-label",
+            "Extraction"
+        );
+
+        const statusBadge = dashboardElement(
+            "span",
+            "comparison-card-status comparison-status-" + statusClass,
+            status
+        );
+
+        statusRow.append(statusLabel, statusBadge);
+
+        const period = doc.fiscal_period || doc.financial_year ||
+            doc.reporting_period || doc.year;
+
+        const periodNode = dashboardElement(
+            "span",
+            "comparison-card-period",
+            period
+                ? "Reporting period: " + period
+                : "Reporting period will be verified from extracted data"
+        );
+
+        card.append(top, filenameNode, periodNode, statusRow);
+        if (companyNode) {
+            card.insertBefore(companyNode, filenameNode);
+        }
+
+        card.addEventListener("click", () => {
+            const key = String(id);
+
+            if (selectedDocuments.has(key)) {
+                selectedDocuments.delete(key);
+            } else {
+                selectedDocuments.add(key);
+            }
+
+            updateSelectionUI();
+        });
+
+        return card;
+    }
+
+    updateModeUI();
+
+    try {
+        dashboardRenderEmpty(
+            resultArea,
+            "Loading your uploaded financial reports..."
+        );
+
+        const docs = await dashboardFetchDocuments();
+
+        loadedDocuments = Array.isArray(docs) ? docs : [];
+
+        // Remove duplicate document records, including records with different IDs.
+        const seenDocumentIds = new Set();
+        const seenDocumentMetadata = new Set();
+
+        loadedDocuments = loadedDocuments.filter(doc => {
+            if (!doc || typeof doc !== "object") return false;
+
+            const id = String(doc.document_id || doc.id || "").trim();
+            const filename = String(doc.filename || "")
+                .trim().toLowerCase().replace(/\s+/g, " ");
+            const company = String(doc.company_name || doc.company || "")
+                .trim().toLowerCase().replace(/\s+/g, " ");
+            const period = String(
+                doc.fiscal_period || doc.financial_year ||
+                doc.reporting_period || doc.year || ""
+            ).trim().toLowerCase();
+
+            const metadataKey = [filename, company, period].join("|");
+
+            if (id && seenDocumentIds.has(id)) return false;
+            if (filename && seenDocumentMetadata.has(metadataKey)) return false;
+
+            if (id) seenDocumentIds.add(id);
+            if (filename) seenDocumentMetadata.add(metadataKey);
+
+            return true;
+        });
+        cardsGrid.replaceChildren();
+
+        if (!loadedDocuments.length) {
+            cardsGrid.appendChild(
+                dashboardElement(
+                    "div",
+                    "comparison-no-documents",
+                    "No uploaded reports found. Upload financial statements to get started."
+                )
+            );
+
+            dashboardRenderEmpty(
+                resultArea,
+                "Your comparison workspace is ready. Upload reports to begin."
+            );
+
+            return;
+        }
+
+        loadedDocuments.forEach(doc => {
+            const card = createDocumentCard(doc);
+            if (card) cardsGrid.appendChild(card);
+        });
+
+        if (!cardsGrid.children.length) {
+            dashboardRenderEmpty(
+                resultArea,
+                "The document service did not return valid document IDs."
+            );
+            return;
+        }
+
+        dashboardRenderEmpty(
+            resultArea,
+            "Select a comparison type and at least two reports to begin."
+        );
+
+        updateSelectionUI();
+
+    } catch (error) {
+        console.error("Comparison documents loading:", error);
+
+        dashboardRenderEmpty(
+            resultArea,
+            error.message || "Unable to load financial reports."
+        );
+    }
+}
+
+
+function renderComparisonResults(target, payload) {
+    target.replaceChildren();
+
+    const mode = payload.comparison_mode || "company";
+    const modeLabel = mode === "year"
+        ? "Year-wise Analysis"
+        : "Company Benchmarking";
+
+    const header = dashboardElement(
+        "section",
+        "comparison-results-hero"
+    );
+
+    header.append(
+        dashboardElement("span", "comparison-results-kicker", "ANALYSIS COMPLETE"),
+        dashboardElement("h2", "", modeLabel),
+        dashboardElement(
+            "p",
+            "",
+            mode === "year"
+                ? "Financial performance across the selected reporting periods."
+                : "Side-by-side financial performance across the selected companies."
+        )
+    );
+
+    const companies = Array.isArray(payload.companies)
+        ? payload.companies
+        : [];
+
+    const summary = dashboardElement(
+        "div",
+        "comparison-summary-grid"
+    );
+
+    const rawMetricList = Array.isArray(payload.comparisons)
+        ? payload.comparisons
+        : [];
+
+    const seenMetricNames = new Set();
+
+    const metricList = rawMetricList
+        .filter(metric => {
+            const name = String(metric?.metric_name || "")
+                .trim().toLowerCase();
+
+            if (!name || seenMetricNames.has(name)) return false;
+            seenMetricNames.add(name);
+            return true;
+        })
+        .map(metric => {
+            const seenValues = new Set();
+
+            const values = Array.isArray(metric.values)
+                ? metric.values.filter(value => {
+                    if (!value || typeof value !== "object") return false;
+
+                    const numericValue = Number(value.value);
+                    const isAvailable =
+                        value.available === true &&
+                        value.value !== null &&
+                        value.value !== undefined &&
+                        Number.isFinite(numericValue);
+
+                    if (!isAvailable) return false;
+
+                    // Ignore document ID and page number so overlapping
+                    // reports do not repeat the same company/year fact.
+                    const key = JSON.stringify([
+                        String(value.company_name || "").trim().toLowerCase(),
+                        String(value.fiscal_period || "").trim().toLowerCase(),
+                        numericValue,
+                        String(value.unit || "").trim().toLowerCase()
+                    ]);
+
+                    if (seenValues.has(key)) return false;
+                    seenValues.add(key);
+                    return true;
+                })
+                : [];
+
+            return { ...metric, values };
+        })
+        .filter(metric => metric.values.length > 0);
+
+
+    const totalAvailable = metricList.reduce((total, metric) => {
+        return total + (metric.values || []).filter(
+            value => value.available && value.value !== null &&
+                value.value !== undefined
+        ).length;
+    }, 0);
+
+    const totalMissing = metricList.reduce((total, metric) => {
+        return total + (metric.values || []).filter(
+            value => !value.available || value.value === null ||
+                value.value === undefined
+        ).length;
+    }, 0);
+
+    function summaryCard(icon, label, value, accent) {
+        const card = dashboardElement(
+            "div",
+            "comparison-summary-card " + accent
+        );
+
+        card.append(
+            dashboardElement("span", "comparison-summary-icon", icon),
+            dashboardElement("span", "comparison-summary-label", label),
+            dashboardElement("strong", "comparison-summary-value", String(value))
+        );
+
+        return card;
+    }
+
+    summary.append(
+        summaryCard("▦", "Reports analysed", payload.document_ids?.length || 0, "accent-teal"),
+        summaryCard("◈", "Available data points", totalAvailable, "accent-green"),
+        summaryCard("▤", "Financial metrics", metricList.length, "accent-green")
+    );
+
+    target.append(header, summary);
+
+    const companySection = dashboardElement(
+        "section",
+        "comparison-participants"
+    );
+
+    companySection.appendChild(
+        dashboardElement(
+            "h3",
+            "comparison-section-heading",
+            mode === "year" ? "Reporting periods and entities" : "Compared companies"
+        )
+    );
+
+    const companyChips = dashboardElement(
+        "div",
+        "comparison-participant-list"
+    );
+
+    [...new Map(
+        companies
+            .filter(name => name && String(name).trim())
+            .map(name => [String(name).trim().toLowerCase(), String(name).trim()])
+    ).values()].forEach(name => {
+            const chip = dashboardElement(
+                "span",
+                "comparison-participant-chip",
+                String(name).trim()
+            );
+            companyChips.appendChild(chip);
+        });
+
+    if (companyChips.childElementCount) {
+        companySection.appendChild(companyChips);
+        target.appendChild(companySection);
+    }
+
+    const chartSection = dashboardElement(
+        "section",
+        "comparison-chart-section"
+    );
+
+    chartSection.appendChild(
+        dashboardElement(
+            "h3",
+            "comparison-section-heading",
+            "Financial metric overview"
+        )
+    );
+
+    const chartGrid = dashboardElement(
+        "div",
+        "comparison-chart-grid"
+    );
+
+    const chartMetrics = metricList.filter(metric =>
+        (metric.values || []).some(value =>
+            value.available &&
+            typeof value.value === "number" &&
+            Number.isFinite(value.value)
+        )
+    );
+
+    chartMetrics.forEach(metric => {
+        const available = (metric.values || []).filter(value =>
+            value.available &&
+            typeof value.value === "number" &&
+            Number.isFinite(value.value)
+        );
+
+        const card = dashboardElement(
+            "article",
+            "comparison-chart-card"
+        );
+
+        card.appendChild(
+            dashboardElement(
+                "h4",
+                "comparison-chart-title",
+                metric.metric_name || "Financial metric"
+            )
+        );
+
+        const currencies = new Set(
+            available.map(value =>
+                value.normalized_unit || value.currency || value.unit || "unknown"
+            )
+        );
+
+        const canCompareBars = currencies.size === 1 &&
+            !currencies.has("unknown") &&
+            available.length >= 2;
+
+        if (!canCompareBars) {
+            card.appendChild(
+                dashboardElement(
+                    "p",
+                    "comparison-chart-note",
+                    "Values are shown individually. A shared comparison scale is unavailable because the units or currencies do not match, or fewer than two values are available."
+                )
+            );
+        }
+
+        const maxValue = Math.max(
+            1,
+            ...available.map(value =>
+                Math.abs(
+                    canCompareBars && value.normalized_value !== null &&
+                    value.normalized_value !== undefined
+                        ? value.normalized_value
+                        : value.value
+                )
+            )
+        );
+
+        const bars = dashboardElement(
+            "div",
+            "comparison-chart-bars"
+        );
+
+        available.forEach((value, index) => {
+            const row = dashboardElement(
+                "div",
+                "comparison-bar-row"
+            );
+
+            const name = value.company_name ||
+                value.fiscal_period ||
+                "Selected report";
+
+            const label = dashboardElement(
+                "div",
+                "comparison-bar-label",
+                name
+            );
+
+            const track = dashboardElement(
+                "div",
+                "comparison-bar-track"
+            );
+
+            const bar = dashboardElement(
+                "div",
+                "comparison-bar-fill bar-color-" + (index % 6)
+            );
+
+            const plottedValue =
+                canCompareBars && value.normalized_value !== null &&
+                value.normalized_value !== undefined
+                    ? value.normalized_value
+                    : value.value;
+
+            const width = Math.max(
+                2,
+                Math.min(100, Math.abs(plottedValue) / maxValue * 100)
+            );
+
+            bar.style.width = width + "%";
+            track.appendChild(bar);
+
+            const unit = value.unit || value.normalized_unit || "";
+
+            const formatted = Number(value.value).toLocaleString(
+                undefined,
+                { maximumFractionDigits: 2 }
+            );
+
+            const amount = dashboardElement(
+                "span",
+                "comparison-bar-value",
+                formatted + (unit ? " " + unit : "")
+            );
+
+            row.append(label, track, amount);
+            bars.appendChild(row);
+        });
+
+        card.appendChild(bars);
+        chartGrid.appendChild(card);
+    });
+
+    if (!chartMetrics.length) {
+        chartGrid.appendChild(
+            dashboardElement(
+                "div",
+                "comparison-no-documents",
+                "No numeric financial metrics were available for visualisation. Review the data availability details below."
+            )
+        );
+    }
+
+    chartSection.appendChild(chartGrid);
+
+    const analysisGrid = dashboardElement(
+        "div",
+        "comparison-analysis-grid"
+    );
+    analysisGrid.appendChild(chartSection);
+
+    const detailsSection = dashboardElement(
+        "section",
+        "comparison-metric-section"
+    );
+
+    detailsSection.appendChild(
+        dashboardElement(
+            "h3",
+            "comparison-section-heading",
+            "Detailed financial comparison"
+        )
+    );
+
+    metricList.forEach(metric => {
+        const card = dashboardElement(
+            "article",
+            "comparison-metric-card"
+        );
+
+        const metricHeader = dashboardElement(
+            "div",
+            "comparison-metric-card-header"
+        );
+
+        metricHeader.append(
+            dashboardElement(
+                "h4",
+                "",
+                metric.metric_name || "Financial metric"
+            ),
+            dashboardElement(
+                "span",
+                metric.unavailable
+                    ? "comparison-metric-state state-missing"
+                    : "comparison-metric-state state-available",
+                metric.unavailable ? "Data unavailable" : "Data found"
+            )
+        );
+
+        card.appendChild(metricHeader);
+
+        const values = Array.isArray(metric.values) ? metric.values : [];
+
+        const table = dashboardElement(
+            "div",
+            "comparison-value-list"
+        );
+
+        values.forEach(value => {
+            const row = dashboardElement(
+                "div",
+                "comparison-value-row"
+            );
+
+            const identity = dashboardElement(
+                "div",
+                "comparison-value-identity"
+            );
+
+            const identityName = dashboardElement(
+                "strong",
+                "",
+                value.company_name || value.fiscal_period || "Selected report"
+            );
+
+            const period = value.fiscal_period
+                ? value.fiscal_period
+                : "Reporting period not verified";
+
+            const periodNode = dashboardElement(
+                "span",
+                "",
+                period
+            );
+
+            identity.append(identityName, periodNode);
+
+            const dataCell = dashboardElement(
+                "div",
+                "comparison-value-data"
+            );
+
+            if (
+                value.available &&
+                value.value !== null &&
+                value.value !== undefined &&
+                Number.isFinite(Number(value.value))
+            ) {
+                const unit = value.unit || "";
+
+                dataCell.appendChild(
+                    dashboardElement(
+                        "strong",
+                        "comparison-number",
+                        Number(value.value).toLocaleString(
+                            undefined,
+                            { maximumFractionDigits: 3 }
+                        ) + (unit ? " " + unit : "")
+                    )
+                );
+
+                if (value.page_number) {
+                    dataCell.appendChild(
+                        dashboardElement(
+                            "span",
+                            "comparison-source-page",
+                            "Source: page " + value.page_number
+                        )
+                    );
+                }
+
+            } else {
+                dataCell.append(
+                    dashboardElement(
+                        "span",
+                        "comparison-missing-value",
+                        "Not found in extracted financial data"
+                    ),
+                    dashboardElement(
+                        "span",
+                        "comparison-missing-explanation",
+                        "This figure was not available in the extracted report. It has not been treated as zero."
+                    )
+                );
+            }
+
+            row.append(identity, dataCell);
+            table.appendChild(row);
+        });
+
+        card.appendChild(table);
+
+        const differences = mode === "year"
+            ? []
+            : (Array.isArray(metric.differences)
+                ? metric.differences.filter(difference =>
+                    difference &&
+                    difference.warning == null &&
+                    difference.absolute_difference !== null &&
+                    difference.absolute_difference !== undefined &&
+                    Number.isFinite(Number(difference.absolute_difference))
+                )
+                : []);
+
+        if (differences.length) {
+            const differenceSection = dashboardElement(
+                "div",
+                "comparison-difference-section"
+            );
+
+            differenceSection.appendChild(
+                dashboardElement("h5", "", "Calculated differences")
+            );
+
+            differences.forEach(difference => {
+                const differenceRow = dashboardElement(
+                    "div",
+                    "comparison-difference-row"
+                );
+
+                if (difference.warning) {
+                    differenceRow.appendChild(
+                        dashboardElement(
+                            "p",
+                            "comparison-warning-text",
+                            difference.warning
+                        )
+                    );
+                } else {
+                    const absolute = difference.absolute_difference;
+                    const percentage = difference.percentage_difference;
+
+                    differenceRow.appendChild(
+                        dashboardElement(
+                            "span",
+                            "",
+                            "Difference: " +
+                                (absolute === null || absolute === undefined
+                                    ? "Not calculated"
+                                    : Number(absolute).toLocaleString(
+                                        undefined,
+                                        { maximumFractionDigits: 3 }
+                                    ) + (difference.comparison_unit ? " " + difference.comparison_unit : ""))
+                        )
+                    );
+
+                    if (percentage !== null && percentage !== undefined) {
+                        differenceRow.appendChild(
+                            dashboardElement(
+                                "strong",
+                                "",
+                                Number(percentage).toFixed(2) + "%"
+                            )
+                        );
+                    }
+                }
+
+                differenceSection.appendChild(differenceRow);
+            });
+
+            card.appendChild(differenceSection);
+        }
+
+        if (Array.isArray(metric.warnings) && metric.warnings.length) {
+            const notes = dashboardElement(
+                "details",
+                "comparison-explanation"
+            );
+
+            notes.appendChild(
+                dashboardElement("summary", "", "Data notes and limitations")
+            );
+
+            const list = dashboardElement("ul", "");
+
+            metric.warnings.forEach(warning => {
+                list.appendChild(
+                    dashboardElement("li", "", warning)
+                );
+            });
+
+            notes.appendChild(list);
+            card.appendChild(notes);
+        }
+
+        detailsSection.appendChild(card);
+    });
+
+    analysisGrid.appendChild(detailsSection);
+    target.appendChild(analysisGrid);
+
+    const globalWarnings = Array.isArray(payload.warnings)
+        ? payload.warnings
+        : [];
+
+    if (globalWarnings.length) {
+        const warningPanel = dashboardElement(
+            "section",
+            "comparison-global-warnings"
+        );
+
+        warningPanel.append(
+            dashboardElement("h3", "", "Review notes"),
+            dashboardElement(
+                "p",
+                "",
+                "The following extraction or comparison limitations should be considered when interpreting these results."
+            )
+        );
+
+        const warningList = dashboardElement("ul", "");
+
+        globalWarnings.forEach(warning => {
+            warningList.appendChild(
+                dashboardElement("li", "", warning)
+            );
+        });
+
+        warningPanel.appendChild(warningList);
+        target.appendChild(warningPanel);
+    }
+
+    const footer = dashboardElement(
+        "p",
+        "comparison-results-footer",
+        "Comparison results are based on saved extraction outputs. Missing values, unmatched periods, and unsupported currency conversions are not silently estimated."
+    );
+
+    target.appendChild(footer);
+}
+
+
 function dashboardShowView(viewName) {
     const dynamicView = byId("dynamicWorkspaceView");
 
@@ -2770,7 +3878,8 @@ function dashboardShowView(viewName) {
         ".content-grid",
         ".recent-panel",
         "#rfaPanel",
-        "#financialPanel"
+        "#financialPanel",
+        "#raPanel"
     ];
 
     overviewSelectors.forEach(selector => {
@@ -2800,7 +3909,7 @@ function dashboardShowView(viewName) {
 
         link.classList.toggle(
             "active",
-            label === viewName
+            label === viewName || (viewName === "Research Agent" && label === "Research")
         );
     });
 
@@ -2819,6 +3928,11 @@ function dashboardShowView(viewName) {
         renderSettingsView();
     } else if (viewName === "Help & Support") {
         renderHelpView();
+    } else if (viewName === "Research Agent") {
+        const researchPanel = byId("raPanel");
+        if (researchPanel) researchPanel.style.display = "block";
+    } else if (viewName === "Comparison Agent") {
+        renderComparisonView();
     }
 }
 
@@ -2845,7 +3959,8 @@ function dashboardGetViewContainer() {
 }
 
 function dashboardRenderEmpty(container, message) {
-    container.appendChild(
+    // Replace the previous state so loading/error messages never stack.
+    container.replaceChildren(
         dashboardElement("div", "dashboard-empty-state", message)
     );
 }
@@ -3111,7 +4226,7 @@ async function renderAgentsView() {
         dashboardElement(
             "p",
             "agent-command-subtitle",
-            "One document. Three specialized agents. One connected workflow."
+            "Six specialized agents supporting end-to-end financial intelligence."
         )
     );
 
@@ -3226,31 +4341,130 @@ async function renderAgentsView() {
     const errorPanel = dashboardElement("div", "agent-error-panel");
     content.appendChild(errorPanel);
 
-    const plannedSection = dashboardElement("div", "agent-planned-section");
-    plannedSection.append(
-        dashboardElement("div", "agent-section-heading", "UPCOMING CAPABILITIES"),
-        dashboardElement(
-            "p",
-            "agent-planned-description",
-            "These agents are planned for future development and are not part of the active workflow."
-        )
+    const ecosystemSection = dashboardElement("section", "agent-ecosystem-section");
+
+const ecosystemHeading = dashboardElement("div", "agent-ecosystem-heading");
+const ecosystemHeadingText = dashboardElement("div", "agent-ecosystem-heading-text");
+
+ecosystemHeadingText.append(
+    dashboardElement("span", "agent-ecosystem-eyebrow", "FINANCIAL INTELLIGENCE SUITE"),
+    dashboardElement("h2", "", "Specialized AI Agents"),
+    dashboardElement(
+        "p",
+        "",
+        "Purpose-built agents for financial extraction, risk analysis, comparison, research, conversation and reporting."
+    )
+);
+
+const ecosystemCount = dashboardElement("span", "agent-ecosystem-count", "06 AGENTS");
+ecosystemHeading.append(ecosystemHeadingText, ecosystemCount);
+ecosystemSection.appendChild(ecosystemHeading);
+
+const ecosystemGrid = dashboardElement("div", "agent-ecosystem-grid");
+
+const ecosystemAgents = [
+    {
+        name: "Financial Extraction Agent",
+        icon: "▤",
+        category: "FINANCIAL DATA",
+        description: "Extracts key financial metrics such as revenue, expenses, assets, liabilities and other reported figures."
+    },
+    {
+        name: "Red Flag Agent",
+        icon: "⚑",
+        category: "RISK ANALYSIS",
+        description: "Identifies financial warning indicators, potential risks and unusual patterns in company reports."
+    },
+    {
+        name: "Financial Comparison Agent",
+        icon: "⇄",
+        category: "COMPARATIVE ANALYSIS",
+        description: "Compares financial performance and key metrics across reports and financial periods.",
+        action: () => dashboardShowView("Comparison Agent")
+    },
+    {
+        name: "Research Agent",
+        icon: "⌕",
+        category: "EVIDENCE-BASED RESEARCH",
+        description: "Supports document-grounded research with traceable evidence and source references.",
+        action: () => {
+            window.location.href = "/#raPanel";
+        }
+    },
+    {
+        name: "Conversational AI Agent",
+        icon: "✧",
+        category: "INTERACTIVE ASSISTANCE",
+        description: "Enables natural-language interaction to ask questions and explore financial information."
+    },
+    {
+        name: "Report Agent",
+        icon: "▧",
+        category: "REPORT GENERATION",
+        description: "Supports the preparation of structured financial reports and consolidated analysis."
+    }
+];
+
+ecosystemAgents.forEach((agent, index) => {
+    const card = dashboardElement("article", "agent-ecosystem-card");
+
+    const top = dashboardElement("div", "agent-ecosystem-card-top");
+    const icon = dashboardElement("span", "agent-ecosystem-icon", agent.icon);
+    const number = dashboardElement(
+        "span",
+        "agent-ecosystem-number",
+        String(index + 1).padStart(2, "0")
     );
 
-    const plannedGrid = dashboardElement("div", "agent-planned-grid");
+    top.append(icon, number);
 
-    plannedAgents.forEach(agent => {
-        const card = dashboardElement("div", "agent-planned-card");
-        card.append(
-            dashboardElement("span", "agent-planned-icon", agent.icon),
-            dashboardElement("strong", "", agent.name),
-            dashboardElement("p", "", agent.description),
-            dashboardCreateStatusBadge("planned")
+    const category = dashboardElement(
+        "span",
+        "agent-ecosystem-category",
+        agent.category
+    );
+
+    const name = dashboardElement("h3", "", agent.name);
+    const description = dashboardElement("p", "", agent.description);
+
+    const footer = dashboardElement("div", "agent-ecosystem-card-footer");
+    const status = dashboardElement(
+        "span",
+        "agent-ecosystem-status",
+        "Implemented"
+    );
+
+    footer.appendChild(status);
+
+    if (agent.action) {
+        const actionLabel = dashboardElement(
+            "span",
+            "agent-ecosystem-action",
+            "Open agent →"
         );
-        plannedGrid.appendChild(card);
-    });
 
-    plannedSection.appendChild(plannedGrid);
-    content.appendChild(plannedSection);
+        footer.appendChild(actionLabel);
+        card.classList.add("is-navigable");
+        card.setAttribute("role", "link");
+        card.setAttribute("tabindex", "0");
+        card.setAttribute("aria-label", "Open " + agent.name);
+
+        card.addEventListener("click", agent.action);
+
+        card.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                agent.action();
+            }
+        });
+    }
+
+    card.append(top, category, name, description, footer);
+    ecosystemGrid.appendChild(card);
+});
+
+ecosystemSection.appendChild(ecosystemGrid);
+content.appendChild(ecosystemSection);
 
     function normalizeStatus(value) {
         const status = String(value || "pending").toLowerCase();
@@ -3755,14 +4969,61 @@ function renderHelpView() {
 // SIDEBAR EVENT BINDINGS
 // =============================================================================
 
+
 function initializeDashboardNavigation() {
     const links = document.querySelectorAll(".nav-link");
 
-    links.forEach(link => {
-        const label = link.querySelector("span")?.textContent.trim() || link.textContent.trim();
+    // Add Teja's separate Conversational Research workspace.
+    const researchLink = Array.from(links).find(link => {
+        const label = link.querySelector("span")?.textContent.trim()
+            || link.textContent.trim();
+        return label === "Research";
+    });
 
+    if (
+        researchLink &&
+        !document.querySelector('.nav-link[data-conversational-research="1"]')
+    ) {
+        const conversationalLink = document.createElement("a");
+        conversationalLink.className = "nav-link";
+        conversationalLink.href = "/research.html";
+        conversationalLink.dataset.conversationalResearch = "1";
+        conversationalLink.innerHTML =
+            '<span class="nav-icon">⌕</span><span>Conversational Research</span>';
+
+        researchLink.insertAdjacentElement("afterend", conversationalLink);
+    }
+
+    const documentsLink = Array.from(document.querySelectorAll(".nav-link")).find(link => {
+        const label = link.querySelector("span")?.textContent.trim() || link.textContent.trim();
+        return label === "Documents";
+    });
+    if (documentsLink && !document.querySelector('.nav-link[data-comparison-agent="1"]')) {
+        const comparisonLink = document.createElement("a");
+        comparisonLink.className = "nav-link";
+        comparisonLink.href = "/?view=Comparison%20Agent";
+        comparisonLink.dataset.comparisonAgent = "1";
+        comparisonLink.innerHTML = '<span class="nav-icon">⇄</span><span>Comparison Agent</span>';
+        documentsLink.insertAdjacentElement("afterend", comparisonLink);
+    }
+
+    links.forEach(link => {
+        const label = link.querySelector("span:last-child")?.textContent.trim()
+            || link.textContent.trim();
+
+        // Aniket's existing Research Agent panel.
         if (label === "Research") {
-            // Preserve the existing research.html navigation.
+            link.setAttribute("href", "#");
+            link.addEventListener("click", event => {
+                event.preventDefault();
+                dashboardShowView("Research Agent");
+            });
+            return;
+        }
+
+        // Teja's standalone workspace: allow normal page navigation.
+        if (label === "Conversational Research") {
+            link.setAttribute("href", "/research.html");
             return;
         }
 
@@ -3783,10 +5044,13 @@ function initializeDashboardNavigation() {
         });
     });
 
-    // Remove the promotional panel and its non-functional CTA.
+    document.querySelector('[data-comparison-agent="1"]')?.addEventListener("click", event => {
+        event.preventDefault();
+        dashboardShowView("Comparison Agent");
+    });
+
     document.querySelector(".upgrade-card")?.remove();
 
-    // Remove fake dashboard profile labels if present.
     const profileRole = document.querySelector(".profile small");
 
     if (profileRole && /research analyst|user/i.test(profileRole.textContent)) {
@@ -3795,6 +5059,7 @@ function initializeDashboardNavigation() {
 
     refreshDynamicOverview();
 }
+
 
 initializeDashboardNavigation();
 
@@ -3811,3 +5076,605 @@ loadDocuments = async function (...args) {
 
     return result;
 };
+
+// =============================================================================
+// INTEGRATED ANIKET RESEARCH AGENT
+// =============================================================================
+
+(function initializeIntegratedResearchAgent() {
+    const panel = document.getElementById("raPanel");
+    if (!panel || panel.dataset.initialized === "1") return;
+
+    panel.dataset.initialized = "1";
+
+    const input = document.getElementById("raQueryInput");
+    const docSelect = document.getElementById("raDocSelect");
+    const runBtn = document.getElementById("raRunBtn");
+    const uploadInput = document.getElementById("raUploadInput");
+    const uploadBtn = document.getElementById("raUploadBtn");
+    const refreshDocsBtn = document.getElementById("raRefreshDocsBtn");
+    const clearBtn = document.getElementById("raClearBtn");
+    const status = document.getElementById("raStatus");
+    const results = document.getElementById("raResults");
+    const answerBox = document.getElementById("raFinalAnswer");
+    const subQList = document.getElementById("raSubQList");
+    const chunkList = document.getElementById("raChunkList");
+
+    const apiBase = typeof API !== "undefined"
+        ? API
+        : window.location.origin;
+
+    function setStatus(message, type) {
+        status.textContent = message;
+        status.style.display = "inline-block";
+        status.dataset.type = type || "info";
+    }
+
+    function updateResearchQuality(checks) {
+        const isIdle = checks.idle === true;
+        const states = isIdle
+            ? {
+                execution: "Not run",
+                retrieval: "Not run",
+                numbering: "Not run",
+                synthesis: "Not run",
+                filtering: "Not run",
+                citations: "Not run"
+            }
+            : {
+                execution: checks.executed ? "Working" : "Ready",
+                retrieval: checks.retrieved > 0 ? "Working" : "Needs review",
+                numbering: checks.sources > 0 ? "Working" : "Needs review",
+                synthesis: checks.synthesized ? "Working" : "Needs review",
+                filtering: checks.filtered ? "Working" : "Needs review",
+                citations: checks.citations && checks.pages > 0 ? "Working" : (checks.citations ? "Partial" : "Needs review")
+            };
+        Object.entries(states).forEach(([key, value]) => {
+            const badge = panel.querySelector('[data-quality-key="' + key + '"]');
+            if (!badge) return;
+            badge.textContent = value;
+            badge.classList.remove("is-working", "is-improving", "is-warning", "is-idle");
+            if (value === "Not run") { badge.classList.add("is-idle"); } else { badge.classList.add(value === "Working" ? "is-working" : (value === "Ready" ? "is-improving" : "is-warning")); }
+        });
+        const note = panel.querySelector(".ra-quality-note");
+        if (note) {
+            note.textContent = isIdle ? "No research query has been run. Run a query to evaluate evidence retrieval, source numbering and citations." : "Latest run: " + checks.retrieved + " evidence chunks · " + checks.sources + " source(s) · " + checks.pages + " page-tagged excerpt(s). Verify each citation against the original report.";
+        }
+    }
+
+    function getSelectedResearchDocuments() {
+        return Array.from(docSelect.selectedOptions)
+            .filter(option => option.value)
+            .map(option => ({
+                id: option.value,
+                filename: option.dataset.filename || option.textContent,
+                company: option.dataset.company || ""
+            }));
+    }
+
+    docSelect.addEventListener("change", () => {
+        const allOption = Array.from(docSelect.options).find(option => !option.value);
+        const selectedSpecific = getSelectedResearchDocuments().length > 0;
+        if (allOption) allOption.selected = !selectedSpecific;
+        if (selectedSpecific) {
+            Array.from(docSelect.options).filter(option => option.value).forEach(option => {
+                if (!option.selected) return;
+                if (option.disabled) option.selected = false;
+            });
+        }
+    });
+
+    function addTextElement(parent, tag, className, value) {
+        const element = document.createElement(tag);
+        element.className = className;
+        element.textContent = value || "";
+        parent.appendChild(element);
+        return element;
+    }
+
+    async function loadResearchDocuments(options = {}) {
+        const preserveSelection = options.preserveSelection !== false;
+        const previousValues = preserveSelection
+            ? Array.from(docSelect.selectedOptions).map(option => option.value).filter(Boolean)
+            : [];
+        const headers = typeof authHeaders === "function" ? authHeaders() : {};
+
+        try {
+            const response = await fetch(apiBase + "/api/documents/", { headers });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(payload.detail || "Could not load uploaded documents.");
+            }
+
+            const documents = Array.isArray(payload.documents)
+                ? payload.documents
+                : (Array.isArray(payload) ? payload : []);
+
+            docSelect.replaceChildren();
+            const allOption = document.createElement("option");
+            allOption.value = "";
+            allOption.textContent = "All indexed documents (default)";
+            allOption.dataset.allDocuments = "true";
+            docSelect.appendChild(allOption);
+
+            const seen = new Set();
+            documents.forEach(doc => {
+                if (!doc) return;
+                const documentId = doc.document_id || doc.indexed_document_id || doc.id;
+                if (!documentId || seen.has(String(documentId))) return;
+                seen.add(String(documentId));
+
+                const option = document.createElement("option");
+                option.value = String(documentId);
+                option.dataset.status = String(doc.status || "").toLowerCase();
+                option.dataset.filename = String(doc.filename || doc.original_filename || documentId);
+                option.dataset.company = String(doc.company_name || doc.company || "");
+                const company = option.dataset.company.trim();
+                const filename = option.dataset.filename;
+                const fileType = String(doc.file_type || "").trim().toUpperCase();
+                const state = String(doc.status || "").trim();
+                option.textContent = [company, filename, fileType, state]
+                    .filter(Boolean).join(" · ");
+                option.disabled = Boolean(state) && !["indexed", "completed", "success", "ready"].includes(state.toLowerCase());
+                docSelect.appendChild(option);
+            });
+
+            previousValues.forEach(value => {
+                const option = Array.from(docSelect.options).find(item => item.value === value);
+                if (option && !option.disabled) option.selected = true;
+            });
+            docSelect.options[0].selected = previousValues.length === 0;
+            docSelect.disabled = seen.size === 0;
+            return documents;
+        } catch (error) {
+            console.error("[Research Agent] Document loading error:", error);
+            setStatus(error.message || "Document list could not be loaded.", "error");
+            return [];
+        }
+    }
+
+    async function uploadResearchDocument() {
+        const file = uploadInput && uploadInput.files ? uploadInput.files[0] : null;
+        if (!file) {
+            setStatus("Choose a PDF, DOCX or TXT report first.", "error");
+            return;
+        }
+
+        const extension = file.name.split(".").pop().toLowerCase();
+        if (!["pdf", "docx", "txt"].includes(extension)) {
+            setStatus("Unsupported file. Please choose PDF, DOCX or TXT.", "error");
+            return;
+        }
+        if (file.size > 100 * 1024 * 1024) {
+            setStatus("The selected file exceeds the 100 MB upload limit.", "error");
+            return;
+        }
+
+        uploadBtn.disabled = true;
+        uploadBtn.textContent = "Uploading...";
+        setStatus("Uploading " + file.name + "...", "info");
+
+        try {
+            const formData = new FormData();
+            formData.append("file", file);
+            const headers = typeof authHeaders === "function" ? authHeaders() : {};
+            // Do not set Content-Type manually; the browser supplies the multipart boundary.
+            const response = await fetch(apiBase + "/api/documents/upload", {
+                method: "POST",
+                headers,
+                body: formData
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(payload.detail || payload.message || "Document upload failed.");
+            }
+
+            const uploaded = payload.document || {};
+            await loadResearchDocuments({ preserveSelection: false });
+            const uploadedId = uploaded.document_id || uploaded.indexed_document_id;
+            if (uploadedId && Array.from(docSelect.options).some(o => o.value === String(uploadedId))) {
+                docSelect.value = String(uploadedId);
+            }
+            uploadInput.value = "";
+            setStatus(
+                (uploaded.filename || file.name) +
+                " uploaded. Indexing is running; refresh the document list if it is not ready yet.",
+                "success"
+            );
+        } catch (error) {
+            console.error("[Research Agent] Upload error:", error);
+            setStatus(error.message || "Document upload failed.", "error");
+        } finally {
+            uploadBtn.disabled = false;
+            uploadBtn.textContent = "Upload & Index";
+        }
+    }
+
+    function collectResearchChunks(data) {
+    if (!data || typeof data !== "object") {
+        return [];
+    }
+
+    const subResults = Array.isArray(data.sub_results)
+        ? data.sub_results
+        : [];
+
+    const chunks = [];
+
+    subResults.forEach(result => {
+        if (result && Array.isArray(result.chunks)) {
+            result.chunks.forEach(chunk => {
+                if (chunk && typeof chunk === "object") {
+                    chunks.push(chunk);
+                }
+            });
+        }
+    });
+
+    return chunks;
+}
+function getResearchChunkText(chunk) {
+        return String(chunk?.text || chunk?.content || chunk?.raw_text || "").trim();
+    }
+
+    function researchMetricTerms(query) {
+        const q = String(query || "").toLowerCase();
+        if (/revenue|sales|turnover/.test(q)) return { label: "total revenue", terms: [/total revenues?/i, /total net sales/i, /net sales/i, /revenue/i, /turnover/i] };
+        if (/net income|net profit|profit after tax|pat/.test(q)) return { label: "net income", terms: [/consolidated net income/i, /net income/i, /net earnings/i, /profit after tax/i, /net profit/i] };
+        if (/operating income|operating profit|ebit/.test(q)) return { label: "operating income", terms: [/operating income/i, /operating profit/i, /ebit/i] };
+        if (/gross profit|gross margin/.test(q)) return { label: "gross profit", terms: [/gross profit/i, /gross margin/i] };
+        if (/total assets|assets/.test(q)) return { label: "total assets", terms: [/total assets/i, /total asset/i] };
+        if (/cash flow|operating cash/.test(q)) return { label: "operating cash flow", terms: [/net cash provided by operating activities/i, /operating cash flow/i, /cash from operations/i] };
+        if (/debt|borrowings|liabilit/.test(q)) return { label: "debt and liabilities", terms: [/total debt/i, /long.term debt/i, /total liabilities/i, /borrowings/i] };
+        return null;
+    }
+
+    function scoreResearchChunk(chunk, query) {
+        const text = getResearchChunkText(chunk);
+        if (!text) return 0;
+        const qTokens = String(query || "").toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+        const stop = new Set(["what", "when", "where", "which", "who", "does", "did", "was", "were", "the", "and", "for", "from", "with", "about", "show", "tell", "give", "please", "company", "report", "year", "this", "that", "their", "there", "have", "has"]);
+        const body = text.toLowerCase();
+        let score = 0;
+        for (const token of new Set(qTokens)) {
+            if (!stop.has(token) && body.includes(token)) score += token.length > 6 ? 2 : 1;
+        }
+        const metric = researchMetricTerms(query);
+        if (metric) {
+            metric.terms.forEach(rx => { if (rx.test(text)) score += 10; });
+            if (/\$|\b(?:million|billion|crore|lakh)s?\b/i.test(text)) score += 2;
+        }
+        if (/consolidated|total/i.test(text)) score += 1;
+        if (/segment|geographic|business unit/i.test(text) && /total|consolidated/i.test(query)) score -= 3;
+        if (/table of contents|independent auditor|accounting policies/i.test(text) && metric) score -= 4;
+        return Math.max(0, score);
+    }
+
+    function researchChunkMeta(chunk) {
+        const raw = chunk?.raw_metadata || {};
+        const docId = String(chunk?.document_id || raw.document_id || "");
+        const filename = String(chunk?.filename || chunk?.document_name || raw.original_filename || raw.filename || docId || "Source document");
+        const pageValue = chunk?.page_number || raw.page_number || raw.page || raw.page_no || "";
+        const page = pageValue === null || pageValue === undefined ? "" : String(pageValue);
+        return { docId, filename, page, sourceKey: docId || filename.toLowerCase() };
+    }
+
+    function rankResearchEvidence(query, chunks) {
+        const unique = new Map();
+        (chunks || []).forEach(chunk => {
+            const text = getResearchChunkText(chunk);
+            if (!text) return;
+            const meta = researchChunkMeta(chunk);
+            const key = [meta.sourceKey, meta.page, text.toLowerCase().replace(/\s+/g, " ").slice(0, 280)].join("|");
+            if (!unique.has(key)) unique.set(key, { chunk, text, ...meta, relevanceScore: scoreResearchChunk(chunk, query) });
+        });
+        const all = Array.from(unique.values());
+        const relevant = all.filter(item => item.relevanceScore > 0)
+            .sort((a, b) => b.relevanceScore - a.relevanceScore);
+        // If lexical matching is inconclusive, preserve retrieved evidence rather than inventing a no-result.
+        return { all, relevant, usedFallback: relevant.length === 0 };
+    }
+
+    function buildResearchSourceIndex(chunks) {
+        const index = new Map();
+        (chunks || []).forEach(chunk => {
+            const meta = researchChunkMeta(chunk);
+            if (!meta.sourceKey || index.has(meta.sourceKey)) return;
+            index.set(meta.sourceKey, "S" + (index.size + 1));
+        });
+        return index;
+    }
+
+    function citationToken(source, page) {
+        return "[" + source + (page ? ", p. " + page : "") + "]";
+    }
+
+    function synthesizeResearchAnswer(query, chunks, sourceIndex) {
+        const ranked = rankResearchEvidence(query, chunks);
+        const candidates = ranked.relevant.length ? ranked.relevant : ranked.all;
+        if (!candidates.length) {
+            return { text: "I could not verify an answer because the selected report(s) returned no readable evidence. Check indexing and try again.", citations: [], synthesized: false };
+        }
+
+        const metric = researchMetricTerms(query);
+        let selected = null;
+        let answerText = "";
+        if (metric) {
+            for (const item of candidates) {
+                const lines = item.text.split(/\n+/).map(line => line.trim()).filter(Boolean);
+                const matching = lines.filter(line => metric.terms.some(rx => rx.test(line)));
+                const best = matching.find(line => /\d[\d,.]*/.test(line)) || matching[0];
+                if (best) {
+                    selected = item;
+                    const compact = best.replace(/\s+/g, " ").replace(/[|]+/g, " ").trim();
+                    const yearMatch = compact.match(/\b(?:20\d{2}|FY\s?\d{2})\b/gi);
+                    const fiscalContext = /2025|FY\s?25|fiscal 2025/i.test(item.text.slice(0, 900)) ? " for FY2025" : "";
+                    answerText = "The report lists " + metric.label + fiscalContext + " as: “" + compact.slice(0, 360) + "”.";
+                    if (yearMatch && yearMatch.length > 1) answerText = "The report lists " + metric.label + " across the reported fiscal years as: “" + compact.slice(0, 360) + "”.";
+                    break;
+                }
+            }
+        }
+
+        if (!selected) {
+            selected = candidates[0];
+            const sentences = selected.text.match(/[^.!?]+[.!?](?=\s|$)/g) || [selected.text];
+            const bestSentence = sentences.map(x => x.trim()).find(x => x.length > 35 && scoreResearchChunk({text:x}, query) > 0) || sentences.map(x => x.trim()).find(x => x.length > 35) || selected.text;
+            answerText = "The most relevant passage states: “" + bestSentence.slice(0, 420) + (bestSentence.length > 420 ? "…" : "") + "”.";
+        }
+
+        const source = sourceIndex?.get(selected.sourceKey) || "S1";
+        const citation = { source, page: selected.page, sourceKey: selected.sourceKey };
+        return { text: answerText + " " + citationToken(source, selected.page), citations: [citation], synthesized: true, selected };
+    }
+
+    function renderCitationLinks(container, text) {
+        const value = String(text || "");
+        const pattern = /\[(S\d+)(?:,\s*p(?:age)?\.?\s*(\d+))?\]/gi;
+        let cursor = 0;
+        let match;
+        while ((match = pattern.exec(value))) {
+            if (match.index > cursor) container.appendChild(document.createTextNode(value.slice(cursor, match.index)));
+            const link = document.createElement("a");
+            const source = match[1].toUpperCase();
+            const page = match[2] || "";
+            link.href = page ? "#ra-source-" + source + "-page-" + page : "#ra-source-" + source;
+            link.className = "ra-inline-source-link";
+            link.textContent = match[0];
+            link.title = page ? "Jump to cited evidence on page " + page : "Jump to cited source evidence";
+            container.appendChild(link);
+            cursor = pattern.lastIndex;
+        }
+        if (cursor < value.length) container.appendChild(document.createTextNode(value.slice(cursor)));
+    }
+
+    function renderResearchAnswer(data) {
+        answerBox.replaceChildren();
+        const responses = Array.isArray(data.multi_document_answers) ? data.multi_document_answers : null;
+        addTextElement(answerBox, "span", "ra-final-answer-label", responses ? "MULTI-DOCUMENT RESEARCH ANSWER" : "RESEARCH ANSWER");
+
+        if (responses) {
+            responses.forEach((item, index) => {
+                const section = document.createElement("section");
+                section.className = "ra-multi-answer-section";
+                const title = item.company ? item.company + " — " + item.filename : item.filename;
+                addTextElement(section, "h4", "ra-answer-source-title", "[Report " + (index + 1) + "] " + title);
+                const answer = document.createElement("p");
+                answer.className = "ra-final-answer-text";
+                renderCitationLinks(answer, item.answer || "No answer could be verified from this report.");
+                section.appendChild(answer);
+                answerBox.appendChild(section);
+            });
+        } else if (data.final_answer) {
+            const answer = document.createElement("p");
+            answer.className = "ra-final-answer-text";
+            renderCitationLinks(answer, data.final_answer);
+            answerBox.appendChild(answer);
+        } else {
+            answerBox.style.display = "none";
+            return;
+        }
+        answerBox.style.display = "block";
+    }
+
+    function renderResearchEvidence(data) {
+        subQList.replaceChildren();
+        chunkList.replaceChildren();
+        const questions = Array.isArray(data.sub_questions) ? data.sub_questions : [];
+        const subResults = Array.isArray(data.sub_results) ? data.sub_results : [];
+        const heading = document.getElementById("raSubQHeading");
+        if (heading) heading.textContent = questions.length === 1 ? "Sub-question" : "Sub-questions";
+
+        questions.forEach((question, index) => {
+            const item = document.createElement("div");
+            item.className = "ra-subq-item";
+            addTextElement(item, "span", "ra-subq-num", (index + 1) + ".");
+            const questionText = String(question && question.text ? question.text : (question || "")).trim();
+            addTextElement(item, "span", "ra-subq-text", questionText ? questionText.charAt(0).toUpperCase() + questionText.slice(1) : "");
+            subQList.appendChild(item);
+        });
+
+        const chunks = subResults.flatMap(result => Array.isArray(result?.chunks) ? result.chunks : []);
+        const sourceIndex = buildResearchSourceIndex(chunks);
+        const ranked = rankResearchEvidence(input.value.trim(), chunks);
+        const selected = ranked.relevant.length ? ranked.relevant : ranked.all;
+        const chosen = selected.slice(0, 12);
+        // Keep at least one visible evidence card for every cited document.
+        sourceIndex.forEach((source, sourceKey) => {
+            const hasSource = chosen.some(item => item.sourceKey === sourceKey);
+            if (!hasSource) {
+                const first = selected.find(item => item.sourceKey === sourceKey);
+                if (first) chosen.push(first);
+            }
+        });
+
+        if (!chosen.length) {
+            addTextElement(chunkList, "p", "ra-chunk-empty", "No source excerpts were returned. Confirm the report is indexed and retry.");
+        } else {
+            const details = document.createElement("details");
+            details.className = "ra-evidence-details";
+            details.open = true;
+            const summary = document.createElement("summary");
+            summary.textContent = "Source citations & evidence (" + chosen.length + ")";
+            details.appendChild(summary);
+            const list = document.createElement("div");
+            list.className = "ra-evidence-list";
+            const seenPageAnchors = new Set();
+
+            chosen.forEach((excerpt, index) => {
+                const card = document.createElement("article");
+                card.className = "ra-chunk-card ra-citation-card";
+                const source = sourceIndex.get(excerpt.sourceKey) || "S" + (index + 1);
+                const pageAnchor = excerpt.page ? "ra-source-" + source + "-page-" + String(excerpt.page).replace(/[^a-zA-Z0-9_-]/g, "-") : "";
+                const cardId = pageAnchor && !seenPageAnchors.has(pageAnchor) ? pageAnchor : "ra-source-card-" + (index + 1);
+                card.id = cardId;
+                seenPageAnchors.add(pageAnchor);
+                addTextElement(card, "span", "ra-citation-number", "[" + source + "]");
+                const meta = document.createElement("div");
+                meta.className = "ra-chunk-meta";
+                addTextElement(meta, "strong", "ra-chunk-doc", excerpt.filename);
+                if (excerpt.page) {
+                    const pageLabel = document.createElement("span");
+                    pageLabel.className = "ra-chunk-page ra-page-jump";
+                    pageLabel.textContent = "Page " + excerpt.page;
+                    pageLabel.title = "Cited page in the indexed report; jumps to this evidence excerpt";
+                    meta.appendChild(pageLabel);
+                }
+                card.appendChild(meta);
+                if (excerpt.docId) addTextElement(card, "small", "ra-citation-id", "Document ID: " + excerpt.docId);
+                addTextElement(card, "p", "ra-chunk-body", excerpt.text.length > 900 ? excerpt.text.slice(0, 900).trimEnd() + "…" : excerpt.text);
+                list.appendChild(card);
+            });
+            details.appendChild(list);
+            chunkList.appendChild(details);
+        }
+        results.style.display = "block";
+        updateResearchQuality({
+            executed: true,
+            retrieved: chunks.length,
+            relevant: ranked.relevant.length,
+            sources: sourceIndex.size,
+            pages: chosen.filter(item => Boolean(item.page)).length,
+            synthesized: Boolean(data.synthesis_success),
+            filtered: ranked.relevant.length > 0,
+            citations: chosen.length > 0
+        });
+    }
+
+    function clearResearchAnswer() {
+        input.value = "";
+        answerBox.replaceChildren();
+        answerBox.style.display = "none";
+        subQList.replaceChildren();
+        chunkList.replaceChildren();
+        results.style.display = "none";
+        status.textContent = "";
+        status.style.display = "none";
+        updateResearchQuality({ idle: true, executed: false, retrieved: 0, relevant: 0, sources: 0, pages: 0, synthesized: false, filtered: false, citations: false });
+        input.focus();
+    }
+
+    async function runResearchQuery() {
+        const query = input.value.trim();
+        if (!query) {
+            setStatus("Please enter your question first.", "error");
+            input.focus();
+            return;
+        }
+
+        const selectedDocs = getSelectedResearchDocuments();
+        const headers = typeof authHeaders === "function" ? authHeaders() : {};
+        runBtn.disabled = true;
+        runBtn.textContent = "Researching reports...";
+        results.style.display = "none";
+        answerBox.style.display = "none";
+        setStatus(selectedDocs.length ? "Searching " + selectedDocs.length + " selected report(s)..." : "Searching all indexed reports...", "info");
+
+        try {
+            const requestOne = async documentId => {
+                const body = { query, top_k: 8 };
+                if (documentId) body.document_id = documentId;
+                const response = await fetch(apiBase + "/api/research/query", {
+                    method: "POST",
+                    headers: Object.assign({ "Content-Type": "application/json" }, headers),
+                    body: JSON.stringify(body)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.detail || data.message || "Research query failed.");
+                return data;
+            };
+
+            let merged;
+            if (!selectedDocs.length) {
+                merged = await requestOne(null);
+                const chunks = collectResearchChunks(merged);
+                const sourceIndex = buildResearchSourceIndex(chunks);
+                const synthesized = synthesizeResearchAnswer(query, chunks, sourceIndex);
+                merged.final_answer = synthesized.text;
+                merged.synthesis_success = synthesized.synthesized;
+                merged.multi_document_answers = null;
+            } else {
+                const responses = await Promise.all(selectedDocs.map(async doc => ({ doc, data: await requestOne(doc.id) })));
+                const combinedSubResults = [];
+                const combinedQuestions = [];
+                const allChunks = [];
+                responses.forEach(({ data }, index) => {
+                    (data.sub_results || []).forEach(result => combinedSubResults.push(result));
+                    if (index === 0) (data.sub_questions || []).forEach(q => combinedQuestions.push(q));
+                    allChunks.push(...collectResearchChunks(data));
+                });
+                const sourceIndex = buildResearchSourceIndex(allChunks);
+                const multiAnswers = responses.map(({ doc, data }) => {
+                    const docChunks = collectResearchChunks(data);
+                    const synthesized = synthesizeResearchAnswer(query, docChunks, sourceIndex);
+                    return {
+                        filename: doc.filename,
+                        company: doc.company,
+                        answer: synthesized.text,
+                        synthesis_success: synthesized.synthesized
+                    };
+                });
+                merged = {
+                    multi_document_answers: multiAnswers,
+                    sub_questions: combinedQuestions,
+                    sub_results: combinedSubResults,
+                    chunk_count: allChunks.length,
+                    synthesis_success: multiAnswers.some(item => item.synthesis_success)
+                };
+            }
+
+            renderResearchAnswer(merged);
+            renderResearchEvidence(merged);
+            setStatus("Research completed. Answers and traceable source citations are ready.", "success");
+        } catch (error) {
+            console.error("[Research Agent] Query error:", error);
+            setStatus(error.message || "Research query failed.", "error");
+            updateResearchQuality({ idle: true, executed: false, retrieved: 0, relevant: 0, sources: 0, pages: 0, synthesized: false, filtered: false, citations: false });
+        } finally {
+            runBtn.disabled = false;
+            runBtn.textContent = "Run Research Agent";
+        }
+    }
+
+    runBtn.addEventListener("click", runResearchQuery);
+    if (uploadBtn) uploadBtn.addEventListener("click", uploadResearchDocument);
+    if (refreshDocsBtn) refreshDocsBtn.addEventListener("click", async () => {
+        await loadResearchDocuments();
+        setStatus("Document list refreshed.", "success");
+    });
+    if (clearBtn) clearBtn.addEventListener("click", clearResearchAnswer);
+
+    input.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            runResearchQuery();
+        }
+    });
+
+    // Support direct dashboard URL with #raPanel.
+    if (window.location.hash === "#raPanel") {
+        panel.style.display = "block";
+    }
+
+    loadResearchDocuments();
+})();

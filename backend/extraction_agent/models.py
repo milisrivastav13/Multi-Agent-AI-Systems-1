@@ -9,7 +9,7 @@ None means "not found".
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -115,6 +115,9 @@ class CitationSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
     page_number: int = Field(ge=1)
     text: str = Field(min_length=1, max_length=700)
+    # Derived metrics such as EBITDA proxy retain the source components
+    # separately while keeping the primary citation backward-compatible.
+    components: list[dict[str, Any]] | None = None
 
 
 class FinancialMetricSchema(BaseModel):
