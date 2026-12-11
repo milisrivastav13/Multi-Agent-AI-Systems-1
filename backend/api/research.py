@@ -4,12 +4,11 @@ Research Agent API endpoint.
 POST /api/research/query
 
 Accepts a user query (and optional document_id), runs it through
-the Research Agent (Phase 1 splitting + Phase 2 retrieval), and
+the Research Agent (query splitting, retrieval and evidence-based synthesis), and
 returns a structured JSON response.
 
-No LLM is attached in Phase 3; final_answer is always null until
-an answer-synthesis step is added.  Retrieval errors are isolated
-per sub-question and do not fail the whole request.
+The endpoint returns deterministic evidence-based synthesis and
+source metadata. Retrieval errors are isolated per sub-question.
 """
 
 import asyncio
@@ -64,9 +63,10 @@ async def research_query(body: ResearchQueryRequest):
       1. Validate the query string.
       2. Split compound queries into sub-questions.
       3. Retrieve relevant chunks for each sub-question.
-      4. Return structured results.
+      4. Synthesize an evidence-based answer with citations.
+      5. Return structured results.
 
-    final_answer is always null (Phase 3 — no LLM configured).
+    final_answer contains deterministic evidence-based synthesis; no external LLM is required.
     Retrieved chunks and their source metadata are always included.
     """
     logger.info("[research-api] query=%r doc=%s top_k=%d",

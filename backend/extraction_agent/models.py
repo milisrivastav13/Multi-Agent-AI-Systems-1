@@ -1,44 +1,34 @@
+
 """
 Data structures for the Financial Extraction Agent.
 
-Following the same convention as backend/document_agent/models.py: plain
-dataclasses with docstrings, no processing logic, None means "not found".
+Plain dataclasses with docstrings and no processing logic.
+None means "not found".
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import List, Optional
+from dataclasses import asdict, dataclass, field
+from typing import Any, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 @dataclass
 class FinancialMetric:
-    """One extracted financial value with its provenance.
-
-    Attributes:
-        value: The numeric value, or None if not found.
-        unit: Currency / scale unit, e.g. "USD millions", "USD billions".
-        fiscal_period: Period the value refers to, e.g. "FY2024", "Q3 2024".
-        page_number: 1-based page where the value was found, or None.
-        raw_text: The text snippet surrounding the match, for auditability.
-    """
+    """One extracted financial value with its source provenance."""
 
     value: Optional[float] = None
     unit: Optional[str] = None
     fiscal_period: Optional[str] = None
     page_number: Optional[int] = None
     raw_text: Optional[str] = None
+    citation: dict = field(default_factory=dict)
 
 
 @dataclass
 class FinancialRatios:
-    """Ratios computed from extracted metrics. None when inputs are missing.
-
-    Attributes:
-        profit_margin: net_profit / revenue (as a fraction, e.g. 0.15 = 15%).
-        current_ratio: current_assets / current_liabilities.
-        debt_to_equity: total_liabilities / shareholders_equity.
-    """
+    """Financial ratios. Values remain None when inputs are unavailable."""
 
     profit_margin: Optional[float] = None
     current_ratio: Optional[float] = None
@@ -47,15 +37,7 @@ class FinancialRatios:
 
 @dataclass
 class RevenueTrend:
-    """Trend analysis when revenue is available for multiple periods.
-
-    Attributes:
-        periods: List of fiscal period labels, chronologically sorted.
-        values: Corresponding revenue values, same order as periods.
-        direction: "increasing", "decreasing", or "stable".
-        percentage_change: Overall change from first to last period, as a
-            percentage (e.g. 12.5 means +12.5%). None if fewer than 2 periods.
-    """
+    """Revenue trend across fiscal periods."""
 
     periods: List[str] = field(default_factory=list)
     values: List[float] = field(default_factory=list)
@@ -65,48 +47,125 @@ class RevenueTrend:
 
 @dataclass
 class ExtractionResult:
-    """Structured result returned by extract_financials().
-
-    All metric fields are lists because a document may contain multiple
-    fiscal periods. When a metric is not found at all, the list is empty.
-
-    Attributes:
-        document_id: The document ID passed by the caller.
-        company_name: Company name if identified, else None.
-        revenue: List of FinancialMetric for each period found.
-        expenses: Same structure.
-        net_profit: Same structure.
-        total_assets: Same structure.
-        liabilities: Same structure.
-        ebitda: Same structure.
-        ratios: Computed ratios (None fields where inputs are missing).
-        revenue_trend: Trend analysis, or None if fewer than 2 periods.
-        extraction_errors: Non-fatal warnings (e.g. ambiguous matches).
-    """
+    """Structured result returned by extract_financials()."""
 
     document_id: str = ""
     company_name: Optional[str] = None
+
     revenue: List[FinancialMetric] = field(default_factory=list)
     expenses: List[FinancialMetric] = field(default_factory=list)
     net_profit: List[FinancialMetric] = field(default_factory=list)
+
     total_assets: List[FinancialMetric] = field(default_factory=list)
+    current_assets: List[FinancialMetric] = field(default_factory=list)
     liabilities: List[FinancialMetric] = field(default_factory=list)
+    current_liabilities: List[FinancialMetric] = field(default_factory=list)
+    shareholders_equity: List[FinancialMetric] = field(default_factory=list)
+    total_debt: List[FinancialMetric] = field(default_factory=list)
+
+    operating_income: List[FinancialMetric] = field(default_factory=list)
+    depreciation_amortization: List[FinancialMetric] = field(default_factory=list)
     ebitda: List[FinancialMetric] = field(default_factory=list)
+
     ratios: FinancialRatios = field(default_factory=FinancialRatios)
     revenue_trend: Optional[RevenueTrend] = None
     extraction_errors: List[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
-        """Serialise to a plain dict suitable for JSON response or DB storage."""
-        import dataclasses
+        """Serialize dataclasses and preserve metric citation provenance."""
+        result = asdict(self)
 
-        def _serialise(obj):
-            if dataclasses.is_dataclass(obj):
-                return {
-                    k: _serialise(v) for k, v in dataclasses.asdict(obj).items()
-                }
-            if isinstance(obj, list):
-                return [_serialise(item) for item in obj]
-            return obj
+        metric_fields = (
+            "revenue",
+            "expenses",
+            "net_profit",
+            "total_assets",
+            "current_assets",
+            "liabilities",
+            "current_liabilities",
+            "shareholders_equity",
+            "total_debt",
+            "operating_income",
+            "depreciation_amortization",
+            "ebitda",
+        )
 
-        return _serialise(self)
+        for field_name in metric_fields:
+            for metric in result.get(field_name, []):
+                citation = metric.get("citation") or {}
+
+                if (
+                    not citation.get("page_number")
+                    and metric.get("page_number")
+                ):
+                    citation["page_number"] = metric["page_number"]
+
+                if (
+                    not citation.get("text")
+                    and metric.get("raw_text")
+                ):
+                    citation["text"] = metric["raw_text"].strip()
+
+                metric["citation"] = citation
+
+        return result
+
+
+class CitationSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page_number: int = Field(ge=1)
+    text: str = Field(min_length=1, max_length=700)
+    # Derived metrics such as EBITDA proxy retain the source components
+    # separately while keeping the primary citation backward-compatible.
+    components: list[dict[str, Any]] | None = None
+
+
+class FinancialMetricSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: float | None = None
+    unit: str | None = None
+    fiscal_period: str | None = None
+    page_number: int | None = Field(default=None, ge=1)
+    raw_text: str | None = None
+    citation: CitationSchema | None = None
+
+
+class FinancialRatiosSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profit_margin: float | None = None
+    current_ratio: float | None = None
+    debt_to_equity: float | None = None
+
+
+class RevenueTrendSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    periods: list[str]
+    values: list[float]
+    direction: str | None = None
+    percentage_change: float | None = None
+
+
+class FinancialExtractionSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: str
+    company_name: str | None = None
+
+    revenue: list[FinancialMetricSchema] = Field(default_factory=list)
+    expenses: list[FinancialMetricSchema] = Field(default_factory=list)
+    net_profit: list[FinancialMetricSchema] = Field(default_factory=list)
+
+    total_assets: list[FinancialMetricSchema] = Field(default_factory=list)
+    current_assets: list[FinancialMetricSchema] = Field(default_factory=list)
+    liabilities: list[FinancialMetricSchema] = Field(default_factory=list)
+    current_liabilities: list[FinancialMetricSchema] = Field(default_factory=list)
+    shareholders_equity: list[FinancialMetricSchema] = Field(default_factory=list)
+    total_debt: list[FinancialMetricSchema] = Field(default_factory=list)
+
+    operating_income: list[FinancialMetricSchema] = Field(default_factory=list)
+    depreciation_amortization: list[FinancialMetricSchema] = Field(default_factory=list)
+    ebitda: list[FinancialMetricSchema] = Field(default_factory=list)
+
+    ratios: FinancialRatiosSchema = Field(default_factory=FinancialRatiosSchema)
+    revenue_trend: RevenueTrendSchema | None = None
+    extraction_errors: list[str] = Field(default_factory=list)

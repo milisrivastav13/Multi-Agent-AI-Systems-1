@@ -311,9 +311,11 @@ async def test_extraction_in_pipeline_wiring(client):
     # Verify extract_financials is present in _run_pipeline source code,
     # and that uploading a text file returns HTTP 201 (pipeline is queued).
     import inspect
-    from backend.api.documents import _run_pipeline
-    pipeline_src = inspect.getsource(_run_pipeline)
-    assert "extract_financials" in pipeline_src, "extract_financials not wired into _run_pipeline"
+    from backend.document_agent import workflow
+    workflow_src = inspect.getsource(workflow)
+    assert "extract_financials" in workflow_src, (
+        "Financial extraction is not wired into the document workflow"
+    )
 
     response = client.post(
         "/api/documents/upload",

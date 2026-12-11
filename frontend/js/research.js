@@ -19,7 +19,11 @@ let chatBusy = false;
     const headers = () => ({ Authorization: `Bearer ${token}` });
 
     async function api(path, options = {}) {
-        const response = await fetch(`${API}${path}`, {
+        const requestBase = path.includes("/chat")
+            ? "http://127.0.0.1:8001"
+            : API;
+
+        const response = await fetch(`${requestBase}${path}`, {
             ...options,
             headers: { ...headers(), ...(options.headers || {}) }
         });
@@ -119,6 +123,7 @@ let chatBusy = false;
             $("activeSessionDescription").textContent = item.description || "No description added.";
             renderSessions();
             await loadDocuments();
+            await loadChatHistory();
         } catch (error) {
             notice(error.message, "error");
             if (refreshList) await loadSessions();
@@ -158,7 +163,7 @@ let chatBusy = false;
             row.className = "document-item";
             const info = document.createElement("div");
             info.className = "document-info";
-            info.innerHTML = `<span class="document-icon">PDF</span><div><strong>${escapeText(doc.filename)}</strong><small>${(doc.size_bytes / (1024 * 1024)).toFixed(2)} MB · ${escapeText(formatDate(doc.uploaded_at))}</small></div>`;
+            info.innerHTML = `<span class="document-icon">PDF</span><div><strong>${escapeText(doc.filename)}</strong><small>${(doc.size_bytes / (1024 * 1024)).toFixed(2)} MB ┬╖ ${escapeText(formatDate(doc.uploaded_at))}</small></div>`;
             const actions = document.createElement("div");
             actions.className = "document-actions";
             const download = document.createElement("button");
@@ -366,39 +371,292 @@ let chatBusy = false;
         window.location.replace("login.html");
     });
 
-    $("themeToggle").addEventListener("click", () => {
-        document.body.classList.toggle("dark");
-        const dark = document.body.classList.contains("dark");
-        $("themeToggle").textContent = dark ? "☀" : "☾";
-        localStorage.setItem("finsight-theme", dark ? "dark" : "light");
-    });
+    const researchThemeToggle = $("themeToggle");
+    const updateResearchThemeToggle = () => {
+        const isDark = document.body.classList.contains("dark");
+        const icon = researchThemeToggle?.querySelector(".theme-icon");
+        if (icon) icon.textContent = isDark ? "\u2600" : "\u263e";
+        researchThemeToggle?.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
+        researchThemeToggle?.setAttribute("title", isDark ? "Switch to light mode" : "Switch to dark mode");
+    };
     if (localStorage.getItem("finsight-theme") === "dark") {
         document.body.classList.add("dark");
-        $("themeToggle").textContent = "☀";
     }
+    updateResearchThemeToggle();
+    researchThemeToggle?.addEventListener("click", () => {
+        document.body.classList.toggle("dark");
+        const dark = document.body.classList.contains("dark");
+        localStorage.setItem("finsight-theme", dark ? "dark" : "light");
+        updateResearchThemeToggle();
+    });
+
     // M3 TASK 3 - CONVERSATIONAL RESEARCH INTERFACE
 
-function populateChatDocuments(docs) {
-    const select = $("chatDocument");
-    const previousValue = select.value;
+function populateChatDocuments(sessionDocuments = []) {
+    const select = document.getElementById("chatDocument");
+    if (!select) return;
 
-    select.replaceChildren();
+    const previousValue = select.value;
+    select.innerHTML = "";
 
     const allOption = document.createElement("option");
     allOption.value = "";
-    allOption.textContent = "All indexed documents";
+    allOption.textContent = "All documents in this workspace";
     select.appendChild(allOption);
 
-    docs.forEach(doc => {
-        const option = document.createElement("option");
-        option.value = doc.id;
-        option.textContent = doc.filename;
-        select.appendChild(option);
-    });
+    const seen = new Set();
 
-    if (docs.some(doc => String(doc.id) === previousValue)) {
+    for (const doc of sessionDocuments || []) {
+        if (!doc || typeof doc !== "object") continue;
+
+        const id = doc.indexed_document_id;
+        if (!id || seen.has(String(id))) continue;
+
+        seen.add(String(id));
+
+        const option = document.createElement("option");
+        option.value = String(id);
+        option.textContent = String(doc.filename || "Research document");
+        select.appendChild(option);
+    }
+
+    if (previousValue && seen.has(previousValue)) {
         select.value = previousValue;
     }
+
+    if (seen.size === 0) {
+        allOption.textContent = "No documents in this workspace";
+    }
+}
+
+async function loadChatHistory() {
+    const container = $("chatMessages");
+    if (!container || !activeSessionId) return;
+
+    container.innerHTML = "";
+
+    try {
+        const payload = await api(`/research/sessions/${activeSessionId}/chat`);
+        const messages = payload?.messages || [];
+
+        if (!messages.length) {
+            const welcome = document.createElement("div");
+            welcome.className = "chat-welcome";
+
+            const heading = document.createElement("strong");
+            heading.textContent = "Start your conversation";
+
+            const description = document.createElement("p");
+            description.textContent = "Ask a question about the PDFs in this research workspace.";
+
+            const example = document.createElement("small");
+            example.textContent = "Example: What are the major financial risks mentioned in this report?";
+
+            welcome.append(heading, description, example);
+            container.appendChild(welcome);
+            return;
+        }
+
+        for (const item of messages) {
+            const role = item.role === "user" ? "user" : "assistant";
+            const message = addChatMessage(role, item.content || "");
+
+            if (role === "assistant" && item.result) {
+                addResearchSources(message, item.result);
+            }
+        }
+    } catch (error) {
+        console.error("Unable to restore research chat history:", error);
+        addChatMessage(
+            "assistant error",
+            `Unable to load saved conversation: ${error.message}`
+        );
+    }
+}
+
+async function clearCurrentConversation() {
+    if (!activeSessionId) {
+        notice("Please select a research workspace first.", "error");
+        return;
+    }
+
+    if (chatBusy) {
+        notice("Please wait until the current response is complete.", "error");
+        return;
+    }
+
+    const confirmed = window.confirm(
+        "Clear all messages in this workspace conversation?\n\n" +
+        "This permanently deletes the saved chat history. " +
+        "Your PDFs, documents and research workspace will remain safe."
+    );
+
+    if (!confirmed) return;
+
+    const button = $("clearConversationButton");
+    button.disabled = true;
+    button.textContent = "Clearing...";
+
+    try {
+        const result = await api(
+            `/research/sessions/${activeSessionId}/chat`,
+            { method: "DELETE" }
+        );
+
+        const container = $("chatMessages");
+        container.innerHTML = "";
+
+        const welcome = document.createElement("div");
+        welcome.className = "chat-welcome";
+
+        const heading = document.createElement("strong");
+        heading.textContent = "Start your conversation";
+
+        const description = document.createElement("p");
+        description.textContent =
+            "Your previous conversation has been cleared. Ask a new question about your documents.";
+
+        const example = document.createElement("small");
+        example.textContent =
+            "Example: What are the major financial risks mentioned in this report?";
+
+        welcome.append(heading, description, example);
+        container.appendChild(welcome);
+
+        $("researchChatInput").value = "";
+
+        notice(
+            `Conversation cleared successfully. ${result.deleted_count} messages deleted.`
+        );
+
+    } catch (error) {
+        notice(`Unable to clear conversation: ${error.message}`, "error");
+
+    } finally {
+        button.disabled = false;
+        button.innerHTML =
+            '<i data-lucide="trash-2" aria-hidden="true"></i><span>Clear Conversation</span>';
+
+        if (window.lucide) {
+            window.lucide.createIcons();
+        }
+    }
+}
+
+const clearConversationButton = $("clearConversationButton");
+
+if (clearConversationButton) {
+    clearConversationButton.addEventListener(
+        "click",
+        clearCurrentConversation
+    );
+}
+function renderChatMarkdown(container, rawText) {
+    const text = String(rawText || "")
+        .replace(/\\([*_`#])/g, "$1")
+        .replace(/\\n/g, "\n")
+        .replace(/\r\n/g, "\n");
+
+    function appendInline(parent, value) {
+        const pattern = /(\*\*[^*]+?\*\*|__[^_]+?__|\*[^*]+?\*|`[^`]+?`)/g;
+        let lastIndex = 0;
+        let match;
+
+        while ((match = pattern.exec(value)) !== null) {
+            if (match.index > lastIndex) {
+                parent.appendChild(
+                    document.createTextNode(value.slice(lastIndex, match.index))
+                );
+            }
+
+            const token = match[0];
+            let element;
+
+            if (token.startsWith("**") || token.startsWith("__")) {
+                element = document.createElement("strong");
+                element.textContent = token.slice(2, -2);
+            } else if (token.startsWith("`")) {
+                element = document.createElement("code");
+                element.textContent = token.slice(1, -1);
+            } else {
+                element = document.createElement("em");
+                element.textContent = token.slice(1, -1);
+            }
+
+            parent.appendChild(element);
+            lastIndex = pattern.lastIndex;
+        }
+
+        if (lastIndex < value.length) {
+            parent.appendChild(
+                document.createTextNode(value.slice(lastIndex))
+            );
+        }
+    }
+
+    const lines = text.split("\n");
+    let paragraph = [];
+    let activeList = null;
+
+    function flushParagraph() {
+        if (!paragraph.length) return;
+
+        const p = document.createElement("p");
+        appendInline(p, paragraph.join(" ").trim());
+        container.appendChild(p);
+        paragraph = [];
+    }
+
+    function closeList() {
+        activeList = null;
+    }
+
+    for (const originalLine of lines) {
+        const line = originalLine.trim();
+
+        if (!line) {
+            flushParagraph();
+            closeList();
+            continue;
+        }
+
+        const heading = line.match(/^(#{1,4})\s+(.+)$/);
+
+        if (heading) {
+            flushParagraph();
+            closeList();
+
+            const h = document.createElement(
+                `h${Math.min(heading[1].length + 1, 4)}`
+            );
+            appendInline(h, heading[2]);
+            container.appendChild(h);
+            continue;
+        }
+
+        const bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+
+        if (bullet) {
+            flushParagraph();
+
+            if (!activeList) {
+                activeList = document.createElement(
+                    /^\d+[.)]/.test(line) ? "ol" : "ul"
+                );
+                container.appendChild(activeList);
+            }
+
+            const li = document.createElement("li");
+            appendInline(li, bullet[1]);
+            activeList.appendChild(li);
+            continue;
+        }
+
+        closeList();
+        paragraph.push(line);
+    }
+
+    flushParagraph();
 }
 
 function addChatMessage(role, text) {
@@ -407,11 +665,16 @@ function addChatMessage(role, text) {
 
     const label = document.createElement("strong");
     label.className = "chat-message-label";
-    label.textContent = role === "user" ? "You" : "Research Assistant";
+    label.textContent = role === "user" ? "You" : "Conversational Agent";
 
     const content = document.createElement("div");
     content.className = "chat-message-content";
-    content.textContent = text;
+
+    if (role === "assistant") {
+        renderChatMarkdown(content, text);
+    } else {
+        content.textContent = text;
+    }
 
     message.append(label, content);
     $("chatMessages").appendChild(message);
@@ -471,6 +734,11 @@ $("researchChatForm").addEventListener("submit", async event => {
 
     if (chatBusy) return;
 
+    if (!activeSessionId) {
+        addChatMessage("assistant error", "Please open a research workspace before starting a conversation.");
+        return;
+    }
+
     const question = $("researchChatInput").value.trim();
 
     if (!question) {
@@ -482,13 +750,13 @@ $("researchChatForm").addEventListener("submit", async event => {
 
     const sendButton = $("researchChatSend");
     sendButton.disabled = true;
-    sendButton.textContent = "Researching...";
+    sendButton.textContent = "Thinking...";
 
     addChatMessage("user", question);
 
     const loading = addChatMessage(
         "assistant loading",
-        "Searching indexed documents and preparing research results..."
+        "Understanding context, retrieving evidence, and preparing an answer..."
     );
 
     $("researchChatInput").value = "";
@@ -501,11 +769,12 @@ $("researchChatForm").addEventListener("submit", async event => {
 
         const documentId = $("chatDocument").value;
 
+        // This value is the indexed ChromaDB document ID returned by the API.
         if (documentId) {
             payload.document_id = documentId;
         }
 
-        const result = await api("/api/research/query", {
+        const result = await api(`/research/sessions/${activeSessionId}/chat`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -548,13 +817,13 @@ $("researchChatForm").addEventListener("submit", async event => {
 
         addChatMessage(
             "assistant error",
-            `Research request failed: ${error.message}`
+            `Conversational Agent request failed: ${error.message}`
         );
 
     } finally {
         chatBusy = false;
         sendButton.disabled = false;
-        sendButton.textContent = "Ask Research";
+        sendButton.textContent = "Ask Conversational Agent";
         $("researchChatInput").focus();
     }
 });

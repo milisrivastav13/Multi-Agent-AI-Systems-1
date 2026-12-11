@@ -225,6 +225,7 @@ async def analyze_red_flags(state: DocumentWorkflowState):
             file_path=state["file_path"],
             document_id=document_id,
             filename=state["filename"],
+            financial_data=state.get("extraction_result"),
         )
 
         if isinstance(result, dict):

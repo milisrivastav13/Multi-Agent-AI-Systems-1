@@ -424,3 +424,505 @@
     opacity: 1 !important;
     line-height: 1.7 !important;
 }
+
+/* FinSight Lucide icon styling */
+.nav-link [data-lucide] {
+    width: 19px;
+    height: 19px;
+    flex-shrink: 0;
+    stroke-width: 1.8;
+}
+
+.primary-button [data-lucide],
+.icon-button [data-lucide],
+.workspace-card [data-lucide],
+.profile [data-lucide] {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.nav-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.primary-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+/* FIN SIGHT CONVERSATIONAL AGENT — DARK MODE READABILITY */
+body.dark .research-main,
+body.dark .research-main h1,
+body.dark .research-main h2,
+body.dark .research-main h3,
+body.dark .research-main h4,
+body.dark .research-main .research-heading h1,
+body.dark .research-main .detail-heading h2,
+body.dark .research-main .chat-heading h3,
+body.dark .research-main .empty-workspace h2,
+body.dark .research-main .chat-welcome strong {
+    color: #edf5ef !important;
+}
+body.dark .research-main p,
+body.dark .research-main small,
+body.dark .research-main .welcome-description,
+body.dark .research-main .empty-workspace p,
+body.dark .research-main .chat-heading p,
+body.dark .research-main .chat-welcome p,
+body.dark .research-main .chat-welcome small,
+body.dark .research-main .chat-label,
+body.dark .research-main .muted,
+body.dark .research-main .session-meta,
+body.dark .research-main .breadcrumb {
+    color: #b9c9bf !important;
+    opacity: 1 !important;
+}
+body.dark .research-main .research-card,
+body.dark .research-main .session-card,
+body.dark .research-main .research-panel,
+body.dark .research-main .research-chat,
+body.dark .research-main .empty-workspace,
+body.dark .research-main .session-detail,
+body.dark .research-main .document-list,
+body.dark .research-main .chat-messages,
+body.dark .research-main .chat-input-wrap,
+body.dark .research-main .detail-heading,
+body.dark .research-main .session-list {
+    background-color: #18271f !important;
+    border-color: #3a5143 !important;
+    color: #edf5ef !important;
+}
+body.dark .research-main button,
+body.dark .research-main .primary-button,
+body.dark .research-main .upload-label {
+    color: #ffffff !important;
+}
+body.dark .research-main button:not(.primary-button):not(.theme-toggle),
+body.dark .research-main .secondary-button {
+    background-color: #24392d !important;
+    border-color: #496252 !important;
+}
+body.dark .research-main input,
+body.dark .research-main select,
+body.dark .research-main textarea {
+    background: #101b15 !important;
+    color: #f0f7f2 !important;
+    border-color: #496252 !important;
+}
+body.dark .research-main input::placeholder,
+body.dark .research-main textarea::placeholder {
+    color: #aabbb0 !important;
+}
+body.dark .research-main .session-card strong,
+body.dark .research-main .session-card h3,
+body.dark .research-main .document-item strong,
+body.dark .research-main .document-item h4,
+body.dark .research-main .chat-message,
+body.dark .research-main .chat-message * {
+    color: #edf5ef !important;
+}
+
+
+
+/* ==========================================================
+   RESEARCH CHAT — LIGHT/DARK THEME + COMPACT SOURCE EVIDENCE
+   ========================================================== */
+
+.chat-message,
+.chat-message-content {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+
+.chat-message-content {
+    line-height: 1.65;
+    padding: 13px 16px;
+    border-radius: 12px;
+    max-width: 100%;
+}
+
+.chat-message.assistant,
+.chat-message.assistant .chat-message-content {
+    background: var(--card-bg, #ffffff) !important;
+    color: var(--text-primary, #1f2937) !important;
+}
+
+.chat-message.user,
+.chat-message.user .chat-message-content {
+    background: #c9f0e7 !important;
+    border-color: #a8dfd2 !important;
+    color: #174f48 !important;
+}
+
+.chat-message-content p,
+.chat-message-content li,
+.chat-message-content span {
+    color: inherit;
+}
+
+.chat-message-content h1,
+.chat-message-content h2,
+.chat-message-content h3,
+.chat-message-content h4,
+.chat-message-content strong,
+.chat-message-content b {
+    color: inherit;
+    font-weight: 700;
+}
+
+.chat-message-content a {
+    color: var(--link-color, #2563eb);
+    text-decoration: underline;
+}
+
+.chat-message-content pre,
+.chat-message-content code {
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#chatDocument,
+#researchChatInput {
+    color: var(--text-primary, #1f2937) !important;
+    background: var(--input-bg, #ffffff) !important;
+    border: 1px solid var(--border-color, #d1d5db) !important;
+}
+
+#chatDocument option {
+    color: #1f2937;
+    background: #ffffff;
+}
+
+#researchChatInput::placeholder {
+    color: var(--text-muted, #6b7280);
+    opacity: 1;
+}
+
+#researchChatSend {
+    color: #ffffff !important;
+    background: var(--primary-color, #2563eb) !important;
+    border: 1px solid transparent;
+}
+
+#researchChatSend:hover {
+    filter: brightness(1.08);
+}
+
+.chat-sources {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-color, #d1d5db);
+    border-radius: 10px;
+    background: var(--card-bg, #ffffff);
+    color: var(--text-primary, #1f2937);
+    max-width: 100%;
+}
+
+.chat-sources details {
+    margin: 7px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color, #d1d5db);
+    border-radius: 8px;
+    background: var(--surface-bg, #f8fafc);
+}
+
+.chat-sources details:nth-of-type(n+6) {
+    display: none !important;
+}
+
+.chat-sources summary {
+    cursor: pointer;
+    color: var(--text-primary, #1f2937) !important;
+    font-weight: 600;
+}
+
+.chat-sources p,
+.chat-sources div,
+.chat-sources span {
+    color: var(--text-secondary, #4b5563);
+    overflow-wrap: anywhere;
+}
+
+.chat-sources .source-excerpt,
+.chat-sources blockquote {
+    display: -webkit-box;
+    -webkit-line-clamp: 5;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.chat-message.error,
+.chat-message.error .chat-message-content {
+    color: #b91c1c !important;
+}
+
+/* Dark theme: override old hard-coded white backgrounds and dark text. */
+[data-theme="dark"] .chat-message.assistant,
+[data-theme="dark"] .chat-message.assistant .chat-message-content,
+.dark-mode .chat-message.assistant,
+.dark-mode .chat-message.assistant .chat-message-content,
+body.dark .chat-message.assistant,
+body.dark .chat-message.assistant .chat-message-content {
+    background: var(--card-bg, #1e293b) !important;
+    color: var(--text-primary, #f1f5f9) !important;
+}
+
+[data-theme="dark"] .chat-sources,
+.dark-mode .chat-sources,
+body.dark .chat-sources {
+    background: var(--card-bg, #1e293b);
+    border-color: var(--border-color, #475569);
+    color: var(--text-primary, #f1f5f9);
+}
+
+[data-theme="dark"] .chat-sources details,
+.dark-mode .chat-sources details,
+body.dark .chat-sources details {
+    background: var(--surface-bg, #0f172a);
+    border-color: var(--border-color, #475569);
+}
+
+[data-theme="dark"] .chat-sources summary,
+[data-theme="dark"] .chat-sources p,
+[data-theme="dark"] .chat-sources div,
+[data-theme="dark"] .chat-sources span,
+.dark-mode .chat-sources summary,
+.dark-mode .chat-sources p,
+.dark-mode .chat-sources div,
+.dark-mode .chat-sources span,
+body.dark .chat-sources summary,
+body.dark .chat-sources p,
+body.dark .chat-sources div,
+body.dark .chat-sources span {
+    color: var(--text-primary, #e2e8f0) !important;
+}
+
+[data-theme="dark"] #chatDocument,
+[data-theme="dark"] #researchChatInput,
+.dark-mode #chatDocument,
+.dark-mode #researchChatInput,
+body.dark #chatDocument,
+body.dark #researchChatInput {
+    color: #f1f5f9 !important;
+    background: #0f172a !important;
+    border-color: #475569 !important;
+}
+
+[data-theme="dark"] #chatDocument option,
+.dark-mode #chatDocument option,
+body.dark #chatDocument option {
+    color: #f1f5f9;
+    background: #0f172a;
+}
+
+[data-theme="dark"] #researchChatInput::placeholder,
+.dark-mode #researchChatInput::placeholder,
+body.dark #researchChatInput::placeholder {
+    color: #94a3b8;
+}
+
+[data-theme="dark"] .chat-message-content a,
+.dark-mode .chat-message-content a,
+body.dark .chat-message-content a {
+    color: #93c5fd;
+}
+
+
+/* Clear Conversation action */
+.research-chat .chat-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.clear-conversation-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-shrink: 0;
+    min-height: 40px;
+    padding: 9px 14px;
+    border: 1px solid #e5a6a6;
+    border-radius: 9px;
+    background: #fff5f5;
+    color: #a52b2b;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background .2s ease, border-color .2s ease;
+}
+
+.clear-conversation-button:hover {
+    background: #ffe7e7;
+    border-color: #d97777;
+}
+
+.clear-conversation-button:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+.clear-conversation-button i {
+    width: 16px;
+    height: 16px;
+}
+
+body.dark .clear-conversation-button {
+    background: #382323;
+    border-color: #744444;
+    color: #ffb8b8;
+}
+
+body.dark .clear-conversation-button:hover {
+    background: #4a2929;
+}
+
+@media (max-width: 650px) {
+    .research-chat .chat-heading {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .clear-conversation-button {
+        align-self: flex-start;
+    }
+}
+
+
+/* Conversational Agent: readable assistant response text in dark mode */
+[data-theme="dark"] .research-main .chat-message.assistant:not(.error) .chat-message-content,
+[data-theme="dark"] .research-main .chat-message.assistant:not(.error) .chat-message-content *:not(a),
+.dark-mode .research-main .chat-message.assistant:not(.error) .chat-message-content,
+.dark-mode .research-main .chat-message.assistant:not(.error) .chat-message-content *:not(a),
+body.dark .research-main .chat-message.assistant:not(.error) .chat-message-content,
+body.dark .research-main .chat-message.assistant:not(.error) .chat-message-content *:not(a) {
+    color: #e2e8f0 !important;
+}
+
+/* Conversational Agent - Markdown response formatting */
+
+.research-main .chat-message-content p {
+    margin: 0 0 13px;
+    line-height: 1.8;
+}
+
+.research-main .chat-message-content p:last-child {
+    margin-bottom: 0;
+}
+
+.research-main .chat-message-content h2,
+.research-main .chat-message-content h3,
+.research-main .chat-message-content h4 {
+    margin: 18px 0 10px;
+    line-height: 1.4;
+    font-weight: 700;
+}
+
+.research-main .chat-message-content ul,
+.research-main .chat-message-content ol {
+    margin: 8px 0 16px;
+    padding-left: 25px;
+}
+
+.research-main .chat-message-content li {
+    margin-bottom: 8px;
+    line-height: 1.75;
+    padding-left: 3px;
+}
+
+.research-main .chat-message-content strong {
+    font-weight: 750;
+}
+
+.research-main .chat-message-content code {
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(128, 128, 128, 0.15);
+}
+
+body.dark .research-main .chat-message-content code {
+    color: #b8d9ff;
+}
+
+/* Fix assistant response text visibility in dark mode */
+
+body.dark .research-main .chat-message.assistant,
+body.dark .research-main .chat-message.assistant .chat-message-content {
+    background: #ffffff !important;
+    color: #1f2937 !important;
+}
+
+body.dark .research-main .chat-message.assistant .chat-message-content p,
+body.dark .research-main .chat-message.assistant .chat-message-content li,
+body.dark .research-main .chat-message.assistant .chat-message-content strong,
+body.dark .research-main .chat-message.assistant .chat-message-content b,
+body.dark .research-main .chat-message.assistant .chat-message-content em,
+body.dark .research-main .chat-message.assistant .chat-message-content h1,
+body.dark .research-main .chat-message.assistant .chat-message-content h2,
+body.dark .research-main .chat-message.assistant .chat-message-content h3,
+body.dark .research-main .chat-message.assistant .chat-message-content h4 {
+    color: #1f2937 !important;
+}
+
+body.dark .research-main .chat-message.assistant .chat-message-content code {
+    background: #e5e7eb !important;
+    color: #1f2937 !important;
+}
+
+/* DARK MODE — USER AND ASSISTANT CHAT BUBBLE FIX */
+
+/* User message bubble */
+body.dark .research-main .chat-message.user .chat-message-content {
+    background: #164e63 !important;
+    color: #ffffff !important;
+    border: 1px solid #28758a !important;
+}
+
+/* Assistant message bubble */
+body.dark .research-main .chat-message.assistant .chat-message-content {
+    background: #263449 !important;
+    color: #f1f5f9 !important;
+    border: 1px solid #3b4b60 !important;
+}
+
+/* User message all text */
+body.dark .research-main .chat-message.user .chat-message-content *,
+body.dark .research-main .chat-message.user .chat-message-content p,
+body.dark .research-main .chat-message.user .chat-message-content strong,
+body.dark .research-main .chat-message.user .chat-message-content li {
+    color: #ffffff !important;
+}
+
+/* Assistant message all text */
+body.dark .research-main .chat-message.assistant .chat-message-content *,
+body.dark .research-main .chat-message.assistant .chat-message-content p,
+body.dark .research-main .chat-message.assistant .chat-message-content strong,
+body.dark .research-main .chat-message.assistant .chat-message-content li,
+body.dark .research-main .chat-message.assistant .chat-message-content h2,
+body.dark .research-main .chat-message.assistant .chat-message-content h3,
+body.dark .research-main .chat-message.assistant .chat-message-content h4 {
+    color: #f1f5f9 !important;
+}
+
+/* Labels */
+body.dark .research-main .chat-message.user .chat-message-label,
+body.dark .research-main .chat-message.assistant .chat-message-label {
+    color: #f1f5f9 !important;
+}
+/* Dark mode — Chat headings */
+body.dark .research-main .chat-message.user .chat-message-label,
+body.dark .research-main .chat-message.assistant .chat-message-label {
+    color: #000000 !important;
+    font-weight: 700 !important;
+}

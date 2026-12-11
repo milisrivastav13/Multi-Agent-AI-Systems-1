@@ -1,0 +1,95 @@
+/* Conversational Research - Dark Mode Readability */
+
+body.dark .research-chat {
+    background: #17212f;
+    color: #f1f5f9;
+    border-color: #334155;
+}
+
+body.dark .research-chat h3,
+body.dark .research-chat strong,
+body.dark .chat-heading,
+body.dark .chat-label {
+    color: #f8fafc;
+}
+
+body.dark .research-chat p,
+body.dark .research-chat small,
+body.dark .research-chat .muted,
+body.dark .chat-form-footer {
+    color: #cbd5e1;
+}
+
+body.dark .chat-messages {
+    background: #111c2b;
+    border-color: #334155;
+}
+
+body.dark .chat-welcome {
+    background: #1e293b;
+    color: #f1f5f9;
+    border-color: #475569;
+}
+
+body.dark .chat-message {
+    color: #f1f5f9;
+}
+
+body.dark .chat-message.user {
+    background: #164e63;
+    color: #ecfeff;
+}
+
+body.dark .chat-message.assistant {
+    background: #263548;
+    color: #f1f5f9;
+}
+
+body.dark .chat-message.error {
+    background: #451a1a;
+    color: #fecaca;
+}
+
+body.dark .chat-source,
+body.dark .chat-sources {
+    background: #1e293b;
+    color: #e2e8f0;
+    border-color: #475569;
+}
+
+body.dark .chat-source a {
+    color: #7dd3fc;
+}
+
+body.dark .research-chat textarea,
+body.dark .research-chat select,
+body.dark .research-input,
+body.dark #chatDocument {
+    background: #111c2b;
+    color: #f8fafc;
+    border-color: #475569;
+}
+
+body.dark .research-chat textarea::placeholder,
+body.dark .research-input::placeholder {
+    color: #94a3b8;
+    opacity: 1;
+}
+
+body.dark .research-chat button,
+body.dark #researchChatSend {
+    color: #ffffff;
+}
+
+body.dark .research-chat button:disabled,
+body.dark #researchChatSend:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+body.dark .research-chat input:focus,
+body.dark .research-chat textarea:focus,
+body.dark .research-chat select:focus {
+    outline: 2px solid #38bdf8;
+    outline-offset: 2px;
+}
