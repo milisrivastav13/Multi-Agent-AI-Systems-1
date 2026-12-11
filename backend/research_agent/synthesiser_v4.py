@@ -22,6 +22,7 @@ def install(ns):
                 "total revenues",
                 "total revenue",
                 "revenue from operations",
+                "net sales",
                 "revenue",
             ),
             "expenses": (

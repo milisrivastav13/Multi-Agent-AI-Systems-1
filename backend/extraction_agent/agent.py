@@ -839,6 +839,34 @@ def _extract_ebitda(
 # RATIO COMPUTATION
 # ---------------------------------------------------------------------
 
+def _ratio_metrics_compatible(first: FinancialMetric, second: FinancialMetric) -> bool:
+    """Check ratio compatibility, including traceable same-page unknown units."""
+    if _compatible_units(first.unit, second.unit):
+        return True
+
+    first_unit = (first.unit or "").strip().lower()
+    second_unit = (second.unit or "").strip().lower()
+
+    if first_unit != "unknown" or second_unit != "unknown":
+        return False
+
+    first_page = getattr(first, "page_number", None)
+    second_page = getattr(second, "page_number", None)
+    first_citation = getattr(first, "citation", None) or {}
+    second_citation = getattr(second, "citation", None) or {}
+
+    return bool(
+        first_page is not None
+        and first_page == second_page
+        and isinstance(first_citation, dict)
+        and isinstance(second_citation, dict)
+        and first_citation.get("page_number") == first_page
+        and second_citation.get("page_number") == second_page
+        and first_citation.get("text")
+        and second_citation.get("text")
+    )
+
+
 def _compute_ratios(
     revenue: List[FinancialMetric],
     net_profit: List[FinancialMetric],
@@ -853,7 +881,7 @@ def _compute_ratios(
     for rev in revenue:
         profit = _find_by_period(net_profit, rev.fiscal_period)
         if (profit and rev.value is not None and profit.value is not None
-                and rev.value != 0 and _compatible_units(rev.unit, profit.unit)):
+                and rev.value != 0 and _ratio_metrics_compatible(rev, profit)):
             rev_value, _ = _convert_to_common_scale(rev.value, rev.unit or "")
             profit_value, _ = _convert_to_common_scale(profit.value, profit.unit or "")
             if rev_value:
@@ -863,7 +891,7 @@ def _compute_ratios(
     for assets in current_assets:
         current_liab = _find_by_period(current_liabilities, assets.fiscal_period)
         if (current_liab and assets.value is not None and current_liab.value is not None
-                and _compatible_units(assets.unit, current_liab.unit)):
+                and _ratio_metrics_compatible(assets, current_liab)):
             assets_value, _ = _convert_to_common_scale(assets.value, assets.unit or "")
             liab_value, _ = _convert_to_common_scale(current_liab.value, current_liab.unit or "")
             if liab_value:
@@ -873,7 +901,7 @@ def _compute_ratios(
     for debt in total_debt:
         equity = _find_by_period(shareholders_equity, debt.fiscal_period)
         if (equity and debt.value is not None and equity.value is not None
-                and _compatible_units(debt.unit, equity.unit)):
+                and _ratio_metrics_compatible(debt, equity)):
             debt_value, _ = _convert_to_common_scale(debt.value, debt.unit or "")
             equity_value, _ = _convert_to_common_scale(equity.value, equity.unit or "")
             if equity_value:
