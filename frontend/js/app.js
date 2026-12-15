@@ -29,6 +29,115 @@ const MAX_UPLOAD_SIZE = 100 * 1024 * 1024;
 let isUploading = false;
 let pollTimer = null;
 let rfaCurrentFindings = [];
+let rfaCurrentFilteredMentions = [];
+
+// Last successful comparison, reused by the comprehensive report.
+let latestComparisonContext = null;
+
+function rfaRenderFilteredMentions() {
+    const list = document.getElementById("rfaFlagList");
+    if (!list) return;
+
+    const oldPanel = document.getElementById("rfaFilteredPanel");
+
+    if (!Array.isArray(rfaCurrentFilteredMentions) ||
+        rfaCurrentFilteredMentions.length === 0) {
+        if (oldPanel) oldPanel.remove();
+        return;
+    }
+
+    const panel = document.createElement("section");
+    panel.id = "rfaFilteredPanel";
+    panel.className = "rfa-filtered-panel";
+
+    const heading = document.createElement("details");
+    heading.className = "rfa-filtered-details";
+    heading.open = true;
+
+    const summary = document.createElement("summary");
+    summary.textContent =
+        "Filtered Findings (" + rfaCurrentFilteredMentions.length + ") — View excluded mentions and reasons";
+
+    heading.appendChild(summary);
+
+    rfaCurrentFilteredMentions.forEach((finding, index) => {
+        if (!finding || typeof finding !== "object") return;
+
+        const item = document.createElement("details");
+        item.className = "rfa-filtered-card";
+
+        const itemTitle = document.createElement("summary");
+        itemTitle.textContent =
+            finding.title ||
+            finding.original_category ||
+            finding.category ||
+            ("Filtered mention " + (index + 1));
+
+        const body = document.createElement("div");
+        body.className = "rfa-filtered-card-body";
+
+        const addField = (label, value) => {
+            if (value === undefined || value === null || String(value).trim() === "") return;
+
+            const row = document.createElement("p");
+            row.className = "rfa-filtered-field";
+
+            const strong = document.createElement("strong");
+            strong.textContent = label + ": ";
+
+            const content = document.createElement("span");
+            content.textContent = String(value);
+
+            row.append(strong, content);
+            body.appendChild(row);
+        };
+
+        addField(
+            "Why filtered",
+            finding.filter_reason ||
+            finding.reason ||
+            finding.filtering_reason ||
+            finding.explanation ||
+            "This mention was excluded from significant findings by the relevance filter."
+        );
+
+        addField(
+            "Original category",
+            finding.original_category || finding.category
+        );
+
+        addField(
+            "Original severity",
+            finding.original_severity || finding.severity
+        );
+
+        addField(
+            "Page",
+            finding.page_number || finding.page
+        );
+
+        addField(
+            "Original extracted data",
+            finding.evidence ||
+            finding.original_text ||
+            finding.matched_text ||
+            finding.text ||
+            finding.description ||
+            finding.context
+        );
+
+        item.append(itemTitle, body);
+        heading.appendChild(item);
+    });
+
+    panel.appendChild(heading);
+
+    if (oldPanel) {
+        oldPanel.replaceWith(panel);
+    } else {
+        list.insertAdjacentElement("afterend", panel);
+    }
+}
 
 // Prevent duplicate extraction requests for the same document in this browser.
 const financialExtractionJobs = new Map();
@@ -1304,6 +1413,12 @@ function rfaRenderResults(data) {
         ? data.findings
         : [];
 
+    rfaCurrentFilteredMentions = Array.isArray(data.filtered_mentions)
+        ? data.filtered_mentions
+        : [];
+
+    rfaRenderFilteredMentions();
+
     const calculatedCounts = {
         total: rfaCurrentFindings.length,
         critical: 0,
@@ -1576,6 +1691,9 @@ if (rfaDocumentSelect) {
 
             rfaCurrentFindings = [];
 
+            rfaCurrentFilteredMentions = [];
+
+            rfaRenderFilteredMentions();
             rfaSetStatus("", "info");
         }
     );
@@ -1852,7 +1970,7 @@ async function financialDownload(format, requestedDocumentId) {
 }
 
 
-async function reportDownload(format, requestedDocumentId, button) {
+async function reportDownload(format, requestedDocumentId, button, comparisonContext = null) {
     if (!requestedDocumentId) {
         alert("Select a document before downloading the report.");
         return;
@@ -1866,11 +1984,21 @@ async function reportDownload(format, requestedDocumentId, button) {
     }
 
     try {
+        const query = new URLSearchParams({ format: format });
+        const comparisonIds = comparisonContext && Array.isArray(comparisonContext.documentIds)
+            ? comparisonContext.documentIds.map(String)
+            : [];
+
+        // Attach a comparison only when it includes this report document.
+        if (comparisonIds.length >= 2 && comparisonIds.includes(String(requestedDocumentId))) {
+            comparisonIds.forEach(id => query.append("comparison_document_ids", id));
+            query.set("comparison_mode", comparisonContext.comparisonMode === "year" ? "year" : "company");
+        }
+
         const response = await fetch(
             API + "/api/documents/" +
             encodeURIComponent(requestedDocumentId) +
-            "/report/download?format=" +
-            encodeURIComponent(format),
+            "/report/download?" + query.toString(),
             {
                 method: "GET",
                 headers: {
@@ -2849,6 +2977,7 @@ async function renderComparisonView() {
 
         card.addEventListener("click", () => {
             comparisonMode = mode;
+            latestComparisonContext = null;
             selectedDocuments.clear();
             updateModeUI();
             updateSelectionUI();
@@ -2980,7 +3109,11 @@ async function renderComparisonView() {
                     );
                 }
 
-                renderComparisonResults(resultArea, payload);
+                latestComparisonContext = {
+                    documentIds: ids.slice(),
+                    comparisonMode: comparisonMode
+                };
+                renderComparisonResults(resultArea, payload, ids);
 
             } catch (error) {
                 console.error("Comparison Agent:", error);
@@ -3278,7 +3411,7 @@ async function renderComparisonView() {
 }
 
 
-function renderComparisonResults(target, payload) {
+function renderComparisonResults(target, payload, documentIds = []) {
     target.replaceChildren();
 
     const mode = payload.comparison_mode || "company";
@@ -3397,6 +3530,70 @@ function renderComparisonResults(target, payload) {
         summaryCard("◈", "Available data points", totalAvailable, "accent-green"),
         summaryCard("▤", "Financial metrics", metricList.length, "accent-green")
     );
+
+
+    const downloadButton = dashboardCreateActionButton(
+        "Download comparison PDF",
+        async () => {
+            if (!Array.isArray(documentIds) || documentIds.length < 2) {
+                alert("Please run the comparison again before downloading its PDF.");
+                return;
+            }
+
+            downloadButton.disabled = true;
+            downloadButton.textContent = "Generating PDF...";
+
+            try {
+                const response = await fetch(API + "/api/documents/compare/pdf", {
+                    method: "POST",
+                    headers: {
+                        ...authHeaders(),
+                        "Content-Type": "application/json",
+                        "Accept": "application/pdf"
+                    },
+                    body: JSON.stringify({
+                        document_ids: documentIds,
+                        comparison_mode: mode
+                    })
+                });
+
+                const blob = await response.blob();
+
+                if (!response.ok) {
+                    let message = "PDF generation failed (" + response.status + ").";
+                    try {
+                        const errorData = JSON.parse(await blob.text());
+                        if (typeof errorData.detail === "string") {
+                            message = errorData.detail;
+                        }
+                    } catch (_) {}
+                    throw new Error(message);
+                }
+
+                const objectUrl = URL.createObjectURL(
+                    new Blob([blob], { type: "application/pdf" })
+                );
+                const link = document.createElement("a");
+                link.href = objectUrl;
+                link.download = mode === "year"
+                    ? "finsight-year-wise-analysis.pdf"
+                    : "finsight-company-benchmarking.pdf";
+
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+            } catch (error) {
+                console.error("[Comparison Agent] PDF download failed:", error);
+                alert(error.message || "Unable to download the comparison PDF.");
+            } finally {
+                downloadButton.disabled = false;
+                downloadButton.textContent = "Download comparison PDF";
+            }
+        }
+    );
+
+    header.appendChild(downloadButton);
 
     target.append(header, summary);
 
@@ -4821,7 +5018,8 @@ async function renderReportsView() {
                     reportDownload(
                         "pdf",
                         doc.document_id,
-                        event.currentTarget
+                        event.currentTarget,
+                        latestComparisonContext
                     );
                 });
 
@@ -5392,62 +5590,177 @@ function getResearchChunkText(chunk) {
     function synthesizeResearchAnswer(query, chunks, sourceIndex) {
         const ranked = rankResearchEvidence(query, chunks);
         const candidates = ranked.relevant.length ? ranked.relevant : ranked.all;
+
         if (!candidates.length) {
-            return { text: "I could not verify an answer because the selected report(s) returned no readable evidence. Check indexing and try again.", citations: [], synthesized: false };
+            return {
+                text: "I could not verify an answer because the selected report(s) returned no readable evidence. Check indexing and try again.",
+                citations: [],
+                synthesized: false
+            };
         }
 
         const metric = researchMetricTerms(query);
         let selected = null;
         let answerText = "";
+        let citations = [];
+
         if (metric) {
+            const matches = [];
+
             for (const item of candidates) {
-                const lines = item.text.split(/\n+/).map(line => line.trim()).filter(Boolean);
-                const matching = lines.filter(line => metric.terms.some(rx => rx.test(line)));
-                const best = matching.find(line => /\d[\d,.]*/.test(line)) || matching[0];
-                if (best) {
-                    selected = item;
-                    const compact = best.replace(/\s+/g, " ").replace(/[|]+/g, " ").trim();
-                    const yearMatch = compact.match(/\b(?:20\d{2}|FY\s?\d{2})\b/gi);
-                    const fiscalContext = /2025|FY\s?25|fiscal 2025/i.test(item.text.slice(0, 900)) ? " for FY2025" : "";
-                    answerText = "The report lists " + metric.label + fiscalContext + " as: “" + compact.slice(0, 360) + "”.";
-                    if (yearMatch && yearMatch.length > 1) answerText = "The report lists " + metric.label + " across the reported fiscal years as: “" + compact.slice(0, 360) + "”.";
-                    break;
+                const lines = item.text.split(/\n+/)
+                    .map(line => line.replace(/\s+/g, " ").trim())
+                    .filter(Boolean);
+
+                for (const line of lines) {
+                    if (!metric.terms.some(rx => rx.test(line))) continue;
+                    if (!/\d[\d,.]*/.test(line)) continue;
+
+                    // Avoid treating segment/geographic breakdowns as company totals.
+                    if (/segment revenue|geographic revenue|business unit revenue/i.test(line)) continue;
+
+                    const normalized = line.toLowerCase();
+                    if (matches.some(entry =>
+                        entry.normalized === normalized &&
+                        entry.item.sourceKey === item.sourceKey &&
+                        entry.item.page === item.page
+                    )) continue;
+
+                    matches.push({ item, line, normalized });
                 }
+            }
+
+            if (matches.length) {
+                const chosen = matches.slice(0, 4);
+                selected = chosen[0].item;
+
+                const isRevenue = /revenue|sales|turnover/i.test(query);
+                const lines = chosen.map(entry => {
+                    const source = sourceIndex?.get(entry.item.sourceKey) || "S1";
+                    const citation = {
+                        source,
+                        page: entry.item.page,
+                        sourceKey: entry.item.sourceKey
+                    };
+                    citations.push(citation);
+
+                    let basis = "";
+                    if (isRevenue && /standalone/i.test(entry.line)) basis = "Standalone";
+                    else if (isRevenue && /consolidated/i.test(entry.line)) basis = "Consolidated";
+
+                    const label = basis ? basis + ": " : "";
+                    return "- " + label + "“" + entry.line.slice(0, 320) + "” " +
+                        citationToken(source, entry.item.page);
+                });
+
+                answerText = isRevenue
+                    ? "The report's revenue figures found in the retrieved evidence are:\n" + lines.join("\n")
+                    : "The report lists " + metric.label + " in the retrieved evidence:\n" + lines.join("\n");
             }
         }
 
         if (!selected) {
             selected = candidates[0];
             const sentences = selected.text.match(/[^.!?]+[.!?](?=\s|$)/g) || [selected.text];
-            const bestSentence = sentences.map(x => x.trim()).find(x => x.length > 35 && scoreResearchChunk({text:x}, query) > 0) || sentences.map(x => x.trim()).find(x => x.length > 35) || selected.text;
-            answerText = "The most relevant passage states: “" + bestSentence.slice(0, 420) + (bestSentence.length > 420 ? "…" : "") + "”.";
+            const bestSentence =
+                sentences.map(x => x.trim()).find(x =>
+                    x.length > 35 && scoreResearchChunk({ text: x }, query) > 0
+                ) ||
+                sentences.map(x => x.trim()).find(x => x.length > 35) ||
+                selected.text;
+
+            answerText = "The most relevant passage states: “" +
+                bestSentence.slice(0, 420) +
+                (bestSentence.length > 420 ? "…" : "") + "”.";
+
+            const source = sourceIndex?.get(selected.sourceKey) || "S1";
+            citations = [{
+                source,
+                page: selected.page,
+                sourceKey: selected.sourceKey
+            }];
+            answerText += " " + citationToken(source, selected.page);
         }
 
-        const source = sourceIndex?.get(selected.sourceKey) || "S1";
-        const citation = { source, page: selected.page, sourceKey: selected.sourceKey };
-        return { text: answerText + " " + citationToken(source, selected.page), citations: [citation], synthesized: true, selected };
+        return {
+            text: answerText,
+            citations,
+            synthesized: true,
+            selected
+        };
     }
-
     function renderCitationLinks(container, text) {
         const value = String(text || "");
-        const pattern = /\[(S\d+)(?:,\s*p(?:age)?\.?\s*(\d+))?\]/gi;
+        const pattern = /\[{1,2}((?:S\d+)|[^\]\r\n]+?),\s*p(?:age)?\.?\s*(\d+)\]\]?/gi;
         let cursor = 0;
         let match;
+
         while ((match = pattern.exec(value))) {
-            if (match.index > cursor) container.appendChild(document.createTextNode(value.slice(cursor, match.index)));
+            if (match.index > cursor) {
+                container.appendChild(document.createTextNode(value.slice(cursor, match.index)));
+            }
+
+            const rawSource = match[1].trim();
+            const page = match[2];
+            const isSourceToken = /^S\d+$/i.test(rawSource);
+            const sourceToken = rawSource.toUpperCase();
+
             const link = document.createElement("a");
-            const source = match[1].toUpperCase();
-            const page = match[2] || "";
-            link.href = page ? "#ra-source-" + source + "-page-" + page : "#ra-source-" + source;
+            link.href = "#";
             link.className = "ra-inline-source-link";
-            link.textContent = match[0];
-            link.title = page ? "Jump to cited evidence on page " + page : "Jump to cited source evidence";
+            link.textContent = "[" + (isSourceToken ? sourceToken : "S1") + ", p." + page + "]";
+            link.title = "Open matching evidence on page " + page;
+
+            link.addEventListener("click", function (event) {
+                event.preventDefault();
+
+                let target = isSourceToken
+                    ? document.getElementById("ra-source-" + sourceToken + "-page-" + page)
+                    : null;
+
+                if (!target) {
+                    const cards = document.querySelectorAll(".ra-evidence-card");
+                    const wantedSource = rawSource.toLowerCase();
+
+                    for (const card of cards) {
+                        const filename = card.querySelector("summary strong");
+                        const pageLabel = card.querySelector("summary small");
+                        const sourceLabel = card.querySelector(".ra-citation-number");
+
+                        const filenameText = filename ? filename.textContent.trim().toLowerCase() : "";
+                        const pageText = pageLabel ? pageLabel.textContent.trim().toLowerCase() : "";
+                        const sourceText = sourceLabel ? sourceLabel.textContent.trim().toLowerCase() : "";
+
+                        const sourceMatches = isSourceToken
+                            ? sourceText === wantedSource
+                            : filenameText === wantedSource || filenameText.includes(wantedSource);
+
+                        if (sourceMatches && pageText === "page " + page) {
+                            target = card;
+                            break;
+                        }
+                    }
+                }
+
+                if (!target) return;
+
+                const evidenceSection = target.closest(".ra-evidence-details");
+                if (evidenceSection) evidenceSection.open = true;
+                if (target.matches("details")) target.open = true;
+
+                requestAnimationFrame(function () {
+                    target.scrollIntoView({ behavior: "smooth", block: "center" });
+                });
+            });
+
             container.appendChild(link);
             cursor = pattern.lastIndex;
         }
-        if (cursor < value.length) container.appendChild(document.createTextNode(value.slice(cursor)));
-    }
 
+        if (cursor < value.length) {
+            container.appendChild(document.createTextNode(value.slice(cursor)));
+        }
+    }
     function renderResearchAnswer(data) {
         answerBox.replaceChildren();
         const responses = Array.isArray(data.multi_document_answers) ? data.multi_document_answers : null;
@@ -5513,34 +5826,33 @@ function getResearchChunkText(chunk) {
         } else {
             const details = document.createElement("details");
             details.className = "ra-evidence-details";
-            details.open = true;
+            details.open = false;
             const summary = document.createElement("summary");
-            summary.textContent = "Source citations & evidence (" + chosen.length + ")";
+            summary.textContent = "Retrieved source cards (" + chosen.length + ")";
             details.appendChild(summary);
             const list = document.createElement("div");
             list.className = "ra-evidence-list";
             const seenPageAnchors = new Set();
 
             chosen.forEach((excerpt, index) => {
-                const card = document.createElement("article");
-                card.className = "ra-chunk-card ra-citation-card";
+                const card = document.createElement("details");
+                card.className = "ra-chunk-card ra-citation-card ra-evidence-card";
                 const source = sourceIndex.get(excerpt.sourceKey) || "S" + (index + 1);
                 const pageAnchor = excerpt.page ? "ra-source-" + source + "-page-" + String(excerpt.page).replace(/[^a-zA-Z0-9_-]/g, "-") : "";
                 const cardId = pageAnchor && !seenPageAnchors.has(pageAnchor) ? pageAnchor : "ra-source-card-" + (index + 1);
                 card.id = cardId;
                 seenPageAnchors.add(pageAnchor);
-                addTextElement(card, "span", "ra-citation-number", "[" + source + "]");
-                const meta = document.createElement("div");
-                meta.className = "ra-chunk-meta";
-                addTextElement(meta, "strong", "ra-chunk-doc", excerpt.filename);
-                if (excerpt.page) {
-                    const pageLabel = document.createElement("span");
-                    pageLabel.className = "ra-chunk-page ra-page-jump";
-                    pageLabel.textContent = "Page " + excerpt.page;
-                    pageLabel.title = "Cited page in the indexed report; jumps to this evidence excerpt";
-                    meta.appendChild(pageLabel);
-                }
-                card.appendChild(meta);
+                const cardSummary = document.createElement("summary");
+                cardSummary.className = "ra-evidence-card-summary";
+                const sourceLabel = document.createElement("span");
+                sourceLabel.className = "ra-citation-number";
+                sourceLabel.textContent = "[" + source + "]";
+                const sourceTitle = document.createElement("strong");
+                sourceTitle.textContent = excerpt.filename;
+                const pageTitle = document.createElement("small");
+                pageTitle.textContent = excerpt.page ? "Page " + excerpt.page : "Page unavailable";
+                cardSummary.append(sourceLabel, sourceTitle, pageTitle);
+                card.appendChild(cardSummary);
                 if (excerpt.docId) addTextElement(card, "small", "ra-citation-id", "Document ID: " + excerpt.docId);
                 addTextElement(card, "p", "ra-chunk-body", excerpt.text.length > 900 ? excerpt.text.slice(0, 900).trimEnd() + "…" : excerpt.text);
                 list.appendChild(card);
@@ -5609,9 +5921,21 @@ function getResearchChunkText(chunk) {
                 merged = await requestOne(null);
                 const chunks = collectResearchChunks(merged);
                 const sourceIndex = buildResearchSourceIndex(chunks);
-                const synthesized = synthesizeResearchAnswer(query, chunks, sourceIndex);
-                merged.final_answer = synthesized.text;
-                merged.synthesis_success = synthesized.synthesized;
+                const backendAnswer = typeof merged.final_answer === "string"
+                    ? merged.final_answer.trim()
+                    : "";
+                const grounded = chunks.length
+                    ? synthesizeResearchAnswer(query, chunks, sourceIndex)
+                    : null;
+
+                if (grounded && grounded.synthesized) {
+                    merged.final_answer = grounded.text;
+                    merged.synthesis_success = true;
+                } else {
+                    merged.final_answer = backendAnswer ||
+                        "I could not verify an answer from the retrieved evidence.";
+                    merged.synthesis_success = false;
+                }
                 merged.multi_document_answers = null;
             } else {
                 const responses = await Promise.all(selectedDocs.map(async doc => ({ doc, data: await requestOne(doc.id) })));
@@ -5626,12 +5950,22 @@ function getResearchChunkText(chunk) {
                 const sourceIndex = buildResearchSourceIndex(allChunks);
                 const multiAnswers = responses.map(({ doc, data }) => {
                     const docChunks = collectResearchChunks(data);
-                    const synthesized = synthesizeResearchAnswer(query, docChunks, sourceIndex);
+                    const backendAnswer = data && typeof data.final_answer === "string"
+                        ? data.final_answer.trim()
+                        : "";
+                    const fallback = backendAnswer
+                        ? null
+                        : (docChunks.length
+                            ? synthesizeResearchAnswer(query, docChunks, sourceIndex)
+                            : null);
+
                     return {
                         filename: doc.filename,
                         company: doc.company,
-                        answer: synthesized.text,
-                        synthesis_success: synthesized.synthesized
+                        answer: backendAnswer || (fallback && fallback.synthesized
+                            ? fallback.text
+                            : "I could not verify an answer from this report."),
+                        synthesis_success: Boolean(backendAnswer || (fallback && fallback.synthesized))
                     };
                 });
                 merged = {

@@ -1,18 +1,25 @@
-﻿"""
+"""
 Documents API Endpoints
 Handles document upload, listing, retrieval, deletion,
 document indexing, financial extraction, and Red Flag analysis.
 """
 
 import asyncio
+from datetime import datetime, timezone
 import logging
 import re
 from pathlib import Path
+from io import BytesIO
+from pypdf import PdfReader, PdfWriter
 from typing import Optional
 from backend.report_agent.agent import (
     build_comprehensive_report,
     build_report_pdf,
 )
+from backend.comparison_agent.agent import compare_documents
+from backend.comparison_agent.models import ComparisonRequest
+from backend.api.comparison import CompareDocumentsBody, compare_financial_documents
+from backend.comparison_agent.pdf_report import build_comparison_report_pdf
 
 from fastapi import (
     APIRouter,
@@ -21,6 +28,7 @@ from fastapi import (
     File,
     HTTPException,
     Query,
+    Request,
     status,
 )
 from fastapi.responses import JSONResponse, Response
@@ -40,6 +48,9 @@ from backend.database.db import (
     get_red_flag_analysis,
     get_financial_extraction,
     save_financial_extraction,
+    get_document_by_id_for_owner,
+    get_documents_for_owner,
+    delete_document_for_owner,
 )
 
 from backend.document_agent.workflow import run_document_workflow
@@ -53,6 +64,35 @@ router = APIRouter(
     prefix="/api/documents",
     tags=["documents"],
 )
+
+
+async def _report_comparison_for_owner(
+    document_id: str,
+    comparison_document_ids: list[str],
+    owner_id: str,
+):
+    """Build an optional comparison payload after validating every document owner."""
+    requested_ids = [document_id]
+    requested_ids.extend(
+        item.strip()
+        for item in comparison_document_ids
+        if isinstance(item, str) and item.strip()
+    )
+    requested_ids = list(dict.fromkeys(requested_ids))
+
+    if len(requested_ids) == 1:
+        return None
+
+    for candidate_id in requested_ids:
+        owned_document = await get_document_by_id_for_owner(candidate_id, owner_id)
+        if not owned_document:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="One or more comparison documents were not found in this workspace.",
+            )
+
+    result = await compare_documents(ComparisonRequest(document_ids=requested_ids))
+    return result.to_dict()
 
 
 # ============================================================
@@ -112,6 +152,7 @@ async def _run_pipeline(
 
 @router.post("/upload")
 async def upload_document(
+    request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
 ):
@@ -151,6 +192,7 @@ async def upload_document(
             file_size=file_size,
             file_path=file_path,
             status="uploaded",
+            owner_id=request.state.current_user.id,
         )
 
         if not db_success:
@@ -215,6 +257,7 @@ async def upload_document(
 
 @router.get("/")
 async def list_documents(
+    request: Request,
     status_filter: Optional[str] = Query(
         default=None,
         alias="status",
@@ -232,20 +275,12 @@ async def list_documents(
     """List uploaded documents with optional filters."""
 
     try:
-        any_filter = (
-            status_filter is not None
-            or file_type is not None
-            or search is not None
+        documents = await get_documents_for_owner(
+            owner_id=request.state.current_user.id,
+            status=status_filter,
+            file_type=file_type,
+            search=search,
         )
-
-        if any_filter:
-            documents = await get_documents_filtered(
-                status=status_filter,
-                file_type=file_type,
-                search=search,
-            )
-        else:
-            documents = await get_all_documents()
 
         return JSONResponse(
             status_code=status.HTTP_200_OK,
@@ -270,11 +305,13 @@ async def list_documents(
 # ============================================================
 
 @router.get("/{document_id}")
-async def get_document(document_id: str):
+async def get_document(document_id: str, request: Request):
     """Retrieve a specific document by its ID."""
 
     try:
-        document = await get_document_by_id(document_id)
+        document = await get_document_by_id_for_owner(
+            document_id, request.state.current_user.id
+        )
 
         if not document:
             raise HTTPException(
@@ -307,14 +344,16 @@ async def get_document(document_id: str):
 # ============================================================
 
 @router.post("/{document_id}/financials/run")
-async def run_document_financials(document_id: str):
+async def run_document_financials(document_id: str, request: Request):
     """
     Run Financial Extraction Agent for an already indexed document.
     Does not repeat indexing or execute the Red Flag Agent.
     """
 
     try:
-        document = await get_document_by_id(document_id)
+        document = await get_document_by_id_for_owner(
+            document_id, request.state.current_user.id
+        )
 
         if not document:
             raise HTTPException(
@@ -409,11 +448,13 @@ async def run_document_financials(document_id: str):
 # ============================================================
 
 @router.get("/{document_id}/financials")
-async def get_document_financials(document_id: str):
+async def get_document_financials(document_id: str, request: Request):
     """Retrieve persisted financial metrics for an uploaded document."""
 
     try:
-        document = await get_document_by_id(document_id)
+        document = await get_document_by_id_for_owner(
+            document_id, request.state.current_user.id
+        )
 
         if not document:
             raise HTTPException(
@@ -627,10 +668,13 @@ def _build_simple_pdf(lines: list[str]) -> bytes:
 @router.get("/{document_id}/financials/download")
 async def download_financial_analysis(
     document_id: str,
+    request: Request,
     format: str = Query(default="json", pattern="^(json|pdf)$"),
 ):
     """Download the complete saved financial extraction as JSON or PDF."""
-    document = await get_document_by_id(document_id)
+    document = await get_document_by_id_for_owner(
+            document_id, request.state.current_user.id
+        )
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
 
@@ -676,12 +720,12 @@ async def download_financial_analysis(
 # ============================================================
 
 @router.get("/{document_id}/red-flags")
-async def get_document_red_flags(document_id: str):
-    """Retrieve Red Flag Agent findings and calculate severity summary."""
-
+async def get_document_red_flags(document_id: str, request: Request):
+    """Retrieve detected risks and explainable filtered mentions."""
     try:
-        document = await get_document_by_id(document_id)
-
+        document = await get_document_by_id_for_owner(
+            document_id, request.state.current_user.id
+        )
         if not document:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -689,65 +733,55 @@ async def get_document_red_flags(document_id: str):
             )
 
         analysis = await get_red_flag_analysis(document_id)
-
         if not analysis:
             return {
                 "document_id": document_id,
                 "filename": document["filename"],
                 "status": "pending",
                 "summary": {
-                    "total_findings": 0,
-                    "critical": 0,
-                    "high": 0,
-                    "medium": 0,
-                    "low": 0,
+                    "total_findings": 0, "detected_findings": 0,
+                    "filtered_mentions": 0,
+                    "critical": 0, "high": 0, "medium": 0, "low": 0,
                 },
                 "findings": [],
+                "filtered_mentions": [],
                 "message": "Red Flag analysis has not completed yet.",
             }
 
-        findings = analysis.get("findings", [])
-
-        if not isinstance(findings, list):
-            findings = []
-
-        severity_counts = {
-            "critical": 0,
-            "high": 0,
-            "medium": 0,
-            "low": 0,
-        }
-
+        stored = analysis.get("findings", [])
+        if not isinstance(stored, list):
+            stored = []
+        # Backward compatibility: historical records have no status and are
+        # interpreted as detected findings, exactly as before this update.
+        findings = [x for x in stored if isinstance(x, dict) and x.get("status") != "filtered"]
+        filtered_mentions = [x for x in stored if isinstance(x, dict) and x.get("status") == "filtered"]
+        severity_counts = {key: 0 for key in ("critical", "high", "medium", "low")}
         for finding in findings:
-            if not isinstance(finding, dict):
-                continue
-
-            severity = str(
-                finding.get("severity", "low")
-            ).strip().lower()
-
+            severity = str(finding.get("severity", "low")).strip().lower()
             if severity in severity_counts:
                 severity_counts[severity] += 1
 
         summary = {
             "total_findings": len(findings),
+            "detected_findings": len(findings),
+            "filtered_mentions": len(filtered_mentions),
             **severity_counts,
         }
-
         return {
             "document_id": document_id,
             "filename": document["filename"],
-            **analysis,
+            "status": analysis.get("status", "unknown"),
+            "error": analysis.get("error"),
+            "analyzed_at": analysis.get("analyzed_at"),
             "summary": summary,
             "findings": findings,
+            "filtered_mentions": filtered_mentions,
+            "message": "Red Flag analysis completed.",
         }
-
     except HTTPException:
         raise
-
     except Exception:
         logger.exception("[red-flags] Failed to retrieve analysis")
-
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve Red Flag analysis.",
@@ -759,11 +793,18 @@ async def get_document_red_flags(document_id: str):
 # ============================================================
 
 @router.get("/{document_id}/report")
-async def get_comprehensive_report(document_id: str):
+async def get_comprehensive_report(
+    document_id: str,
+    request: Request,
+    comparison_document_ids: list[str] = Query(default=[]),
+    comparison_mode: str = Query(default="company", pattern="^(company|year)$"),
+):
     """Generate a comprehensive report from saved agent outputs."""
 
     try:
-        document = await get_document_by_id(document_id)
+        document = await get_document_by_id_for_owner(
+            document_id, request.state.current_user.id
+        )
 
         if not document:
             raise HTTPException(
@@ -793,10 +834,29 @@ async def get_comprehensive_report(document_id: str):
 
         red_flags = await get_red_flag_analysis(document_id)
 
+        selected_ids = list(dict.fromkeys(
+            [document_id] + [
+                str(item).strip()
+                for item in comparison_document_ids
+                if str(item).strip()
+            ]
+        ))
+
+        comparison = None
+        if len(selected_ids) >= 2:
+            comparison_body = CompareDocumentsBody(
+                document_ids=selected_ids,
+                comparison_mode=comparison_mode,
+            )
+            comparison = await compare_financial_documents(
+                comparison_body, request
+            )
+
         report = build_comprehensive_report(
             document=document,
             extraction=extraction,
             red_flag_analysis=red_flags,
+            company_comparison=comparison,
         )
 
         return JSONResponse(content=report)
@@ -815,12 +875,16 @@ async def get_comprehensive_report(document_id: str):
 @router.get("/{document_id}/report/download")
 async def download_comprehensive_report(
     document_id: str,
+    request: Request,
     format: str = Query(default="pdf", pattern="^(pdf|json)$"),
+    comparison_document_ids: list[str] = Query(default=[]),
 ):
     """Download the comprehensive Report Agent output as PDF or JSON."""
 
     try:
-        document = await get_document_by_id(document_id)
+        document = await get_document_by_id_for_owner(
+            document_id, request.state.current_user.id
+        )
 
         if not document:
             raise HTTPException(
@@ -849,11 +913,17 @@ async def download_comprehensive_report(
             )
 
         red_flags = await get_red_flag_analysis(document_id)
+        comparison = await _report_comparison_for_owner(
+            document_id,
+            comparison_document_ids,
+            request.state.current_user.id,
+        )
 
         report = build_comprehensive_report(
             document=document,
             extraction=extraction,
             red_flag_analysis=red_flags,
+            company_comparison=comparison,
         )
 
         filename = Path(
@@ -875,6 +945,54 @@ async def download_comprehensive_report(
             )
 
         pdf_bytes = build_report_pdf(report)
+
+        # Embed the Comparison Agent PDF when a comparison is available.
+        if comparison:
+            comparison_pdf = build_comparison_report_pdf(comparison)
+
+            if comparison_pdf and comparison_pdf.startswith(b"%PDF"):
+                main_reader = PdfReader(BytesIO(pdf_bytes))
+                writer = PdfWriter()
+                writer.append(main_reader)
+
+                from pypdf.generic import NameObject, TextStringObject, DictionaryObject
+
+                attachment_name = f"{safe_stem}_comparison_report.pdf"
+                # Append the actual Comparison Agent PDF pages.
+                comparison_reader = PdfReader(BytesIO(comparison_pdf))
+                comparison_start_page = len(writer.pages)
+                writer.append(comparison_reader)
+
+                # Link the visible card button to the first comparison page.
+                card_position = report.get("_comparison_card_position")
+                if card_position:
+                    card_page_index, button_rect = card_position
+
+                    if (
+                        0 <= card_page_index < comparison_start_page
+                        and comparison_start_page < len(writer.pages)
+                    ):
+                        writer.add_annotation(
+                            card_page_index,
+                            {
+                                "/Type": "/Annot",
+                                "/Subtype": "/Link",
+                                "/Rect": button_rect,
+                                "/Border": [0, 0, 0],
+                                "/Contents": "Open Comparison Agent Report",
+                                "/A": {
+                                    "/S": "/GoTo",
+                                    "/D": [
+                                        writer.pages[comparison_start_page].indirect_reference,
+                                        "/Fit",
+                                    ],
+                                },
+                            },
+                        )
+
+                output = BytesIO()
+                writer.write(output)
+                pdf_bytes = output.getvalue()
 
         return Response(
             content=pdf_bytes,
@@ -901,11 +1019,13 @@ async def download_comprehensive_report(
 # ============================================================
 
 @router.delete("/{document_id}")
-async def delete_document_endpoint(document_id: str):
+async def delete_document_endpoint(document_id: str, request: Request):
     """Delete a document and its database record."""
 
     try:
-        document = await get_document_by_id(document_id)
+        document = await get_document_by_id_for_owner(
+            document_id, request.state.current_user.id
+        )
 
         if not document:
             raise HTTPException(
@@ -913,7 +1033,9 @@ async def delete_document_endpoint(document_id: str):
                 detail=f"Document not found: {document_id}",
             )
 
-        db_success = await db_delete_document(document_id)
+        db_success = await delete_document_for_owner(
+            document_id, request.state.current_user.id
+        )
 
         if not db_success:
             raise HTTPException(

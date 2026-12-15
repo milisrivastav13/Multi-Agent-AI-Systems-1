@@ -15,7 +15,8 @@ async def test_red_flags_endpoint_known_doc(client):
         assert 'document_id' in d
         assert 'findings' in d
         assert 'summary' in d
-        print('PASS: endpoint returned analysis')
+        assert 'filtered_mentions' in d
+        print('PASS: endpoint returned detected and filtered sections')
     else:
         d = r.json()
         print('404 detail:', d.get('detail'))
@@ -35,4 +36,5 @@ async def test_red_flags_after_upload(client):
     assert d['document_id'] == doc_id
     assert 'findings' in d
     assert 'summary' in d
+    assert 'filtered_mentions' in d
     assert 'status' in d

@@ -28,6 +28,7 @@ from fastapi import (
     FastAPI,
     Depends,
     HTTPException,
+    Request,
     UploadFile,
     File,
 )
@@ -224,9 +225,8 @@ app.add_middleware(
 # document routes. Otherwise FastAPI can match "compare" as a document ID
 # and return 405 before the comparison endpoint is reached.
 # ---------------------------------------------------------------------------
-app.include_router(comparison_router)
-app.include_router(documents_router)
-app.include_router(research_router)
+# Routers are registered after current_user is defined so document and
+# comparison endpoints can share the existing JWT authentication dependency.
 
 # ---------------------------------------------------------------------------
 # Static file serving for the FinSight frontend
@@ -320,6 +320,28 @@ def current_user(
     if not user or not user.is_active:
         raise error
     return user
+
+
+def attach_document_user(
+    request: Request,
+    user=Depends(current_user),
+):
+    """Attach the verified JWT user to the current document API request."""
+    request.state.current_user = user
+
+
+app.include_router(
+    comparison_router,
+    dependencies=[Depends(attach_document_user)],
+)
+app.include_router(
+    documents_router,
+    dependencies=[Depends(attach_document_user)],
+)
+app.include_router(
+    research_router,
+    dependencies=[Depends(attach_document_user)],
+)
 
 
 # ===========================================================================
@@ -682,99 +704,6 @@ async def send_research_chat_message(
     if not session_document_ids:
         raise HTTPException(
             status_code=400,
-            detail="Upload and index a PDF in this research workspace before asking questions."
-        )
-
-    selected_document_id = body.document_id
-
-    if selected_document_id and selected_document_id not in session_document_ids:
-        raise HTTPException(
-            status_code=403,
-            detail="The selected document does not belong to this research workspace."
-        )
-
-    # Treat each submitted question as an independent evidence retrieval request.
-    # Historical messages remain stored and visible, but are not injected into retrieval.
-    retrieval_query = question
-
-    try:
-        from backend.conversational_agent.agent import run_conversational_agent
-
-        response_data, assistant_text = await asyncio.to_thread(
-            run_conversational_agent,
-            retrieval_query,
-            selected_document_id,
-            session_document_ids,
-            body.top_k
-        )
-        # Persist both turns. Existing messages are never overwritten.
-        user_message = ResearchChatMessage(
-            session_id=session_id,
-            owner_id=user.id,
-            role="user",
-            content=question,
-            result_json="{}"
-        )
-        assistant_message = ResearchChatMessage(
-            session_id=session_id,
-            owner_id=user.id,
-            role="assistant",
-            content=assistant_text,
-            result_json=json.dumps(response_data, default=str)
-        )
-
-        db.add(user_message)
-        db.add(assistant_message)
-        db.commit()
-        db.refresh(assistant_message)
-
-        response_data["chat_message_id"] = assistant_message.id
-        return response_data
-
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as exc:
-        db.rollback()
-        logger.exception("Session conversational research failed")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Conversational research failed: {str(exc)[:400]}"
-        )
-
-
-
-
-@app.post("/research/sessions/{session_id}/chat")
-async def send_research_chat_message(
-    session_id: int,
-    body: ResearchChatRequest,
-    user: User = Depends(current_user),
-    db: Session = Depends(get_db)
-):
-    _session_or_404(session_id, user, db)
-
-    question = body.query.strip()
-    if not question:
-        raise HTTPException(status_code=422, detail="Message cannot be empty")
-
-    session_docs = (
-        db.query(ResearchDocument)
-        .filter(
-            ResearchDocument.session_id == session_id,
-            ResearchDocument.owner_id == user.id
-        )
-        .all()
-    )
-
-    session_document_ids = [
-        f"research-session-{doc.session_id}-document-{doc.id}"
-        for doc in session_docs
-    ]
-
-    if not session_document_ids:
-        raise HTTPException(
-            status_code=400,
             detail=(
                 "Upload and index a PDF in this research workspace "
                 "before asking questions."
@@ -868,6 +797,37 @@ async def send_research_chat_message(
         )
 
 
+@app.post("/research/sessions", status_code=201)
+def create_research_session(
+    data: ResearchSessionUpdate,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Session name cannot be empty")
+
+    item = ResearchSession(
+        owner_id=user.id,
+        name=name,
+        description=data.description.strip(),
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+
+    return {
+        "id": item.id,
+        "name": item.name,
+        "description": item.description,
+        "created_at": item.created_at.isoformat(),
+        "updated_at": item.updated_at.isoformat(),
+        "document_count": 0,
+    }
+
+
 @app.get("/research/sessions")
 def list_research_sessions(
     search: str = "",
@@ -894,7 +854,7 @@ def list_research_sessions(
     return [{
         "id": item.id, "name": item.name, "description": item.description,
         "created_at": item.created_at.isoformat(), "updated_at": item.updated_at.isoformat(),
-        "document_count": db.query(ResearchDocument).filter(ResearchDocument.session_id == item.id).count()
+        "document_count": db.query(ResearchDocument).filter(ResearchDocument.session_id == item.id, ResearchDocument.owner_id == user.id).count()
     } for item in items]
 
 
@@ -1046,12 +1006,13 @@ async def upload_research_document(
             final_path.unlink(missing_ok=True)
         raise
     except Exception:
+        logger.exception("Research session document upload failed")
         db.rollback()
         if temp_path.exists():
             temp_path.unlink(missing_ok=True)
         if final_path.exists():
             final_path.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail="Document upload failed")
+        raise HTTPException(status_code=500, detail="Document upload failed. Check backend logs.")
     finally:
         await file.close()
 

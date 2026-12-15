@@ -17,19 +17,19 @@ from typing import Any
 
 SEVERITIES = ("critical", "high", "medium", "low")
 
-# Green + white visual theme
-GREEN_DARK = (0.035, 0.17, 0.12)
-GREEN_FOREST = (0.055, 0.29, 0.20)
-GREEN_EMERALD = (0.08, 0.46, 0.31)
-GREEN_LEAF = (0.20, 0.58, 0.39)
-GREEN_SAGE = (0.48, 0.66, 0.53)
-GREEN_MINT = (0.86, 0.94, 0.88)
-GREEN_PALE = (0.94, 0.975, 0.95)
-GREEN_LIGHT = (0.97, 0.988, 0.975)
+# Light mint + teal visual theme
+GREEN_DARK = (0.12, 0.27, 0.29)
+GREEN_FOREST = (0.18, 0.39, 0.40)
+GREEN_EMERALD = (0.24, 0.55, 0.52)
+GREEN_LEAF = (0.38, 0.66, 0.60)
+GREEN_SAGE = (0.66, 0.78, 0.72)
+GREEN_MINT = (0.89, 0.95, 0.93)
+GREEN_PALE = (0.94, 0.97, 0.96)
+GREEN_LIGHT = (0.975, 0.985, 0.98)
 
-TEXT_DARK = (0.12, 0.18, 0.14)
-TEXT_MUTED = (0.39, 0.46, 0.41)
-GRID = (0.80, 0.87, 0.81)
+TEXT_DARK = (0.16, 0.21, 0.22)
+TEXT_MUTED = (0.42, 0.49, 0.50)
+GRID = (0.82, 0.88, 0.87)
 WHITE = (1.0, 1.0, 1.0)
 
 RISK_COLORS = {
@@ -166,6 +166,9 @@ def _normalize_metric_items(metric_name: str, raw_items: Any) -> list[dict]:
             ),
             "page_number": page,
             "evidence": evidence,
+            "statement_basis": _first_present(
+                item, "statement_basis", "basis", "financial_statement_basis"
+            ) or citation.get("statement_basis"),
             "citation": citation,
         })
 
@@ -221,6 +224,15 @@ def _latest_metric(result: dict, key: str) -> dict | None:
     if not items:
         return None
 
+    # Prefer consolidated values when both statement bases are present.
+    # This keeps report KPIs consistent with the usual group-level view and
+    # avoids an arbitrary standalone/consolidated tie-break.
+    consolidated = [
+        item for item in items
+        if str(item.get("statement_basis") or "").strip().lower() == "consolidated"
+    ]
+    if consolidated:
+        items = consolidated
     return sorted(
         items,
         key=lambda item: str(item.get("fiscal_period") or "")
@@ -317,6 +329,7 @@ def build_comprehensive_report(
     document: dict,
     extraction: dict,
     red_flag_analysis: dict | None,
+    company_comparison: dict | None = None,
 ) -> dict:
 
     document = _plain(document or {})
@@ -425,6 +438,21 @@ def build_comprehensive_report(
             "findings": findings,
         },
 
+        # Comparison is optional because the existing report endpoint is
+        # document-scoped. Never fabricate peer/company comparison data.
+        "company_comparison": (
+            _plain(company_comparison)
+            if isinstance(company_comparison, dict)
+            else {"status": "not_available", "comparisons": []}
+        ),
+
+        "outlook": {
+            "basis": "historical_only",
+            "revenue_trend": _plain(trend),
+            "forecast": None,
+            "note": "No forward forecast is generated from historical extraction alone.",
+        },
+
         "limitations": [
             "Only values present in the saved extraction are reported.",
             "Missing financial metrics are not estimated or replaced with zero.",
@@ -518,6 +546,7 @@ class _PDFLayout:
         self.commands = []
         self.y = self.TOP
         self.page_number = 0
+        self.comparison_card_position = None
         self.new_page()
 
 
@@ -562,6 +591,30 @@ class _PDFLayout:
         self.commands.append(
             f"{r:.3f} {g:.3f} {b:.3f} rg "
             f"{x:.2f} {y:.2f} {width:.2f} {height:.2f} re f"
+        )
+
+    def round_rect(self, x, y, width, height, radius, color):
+        r, g, b = color
+        k = 0.55228475 * radius
+        self.commands.append(
+            f"{r:.3f} {g:.3f} {b:.3f} rg "
+            f"{x + radius:.2f} {y:.2f} m "
+            f"{x + width - radius:.2f} {y:.2f} l "
+            f"{x + width - radius + k:.2f} {y:.2f} "
+            f"{x + width:.2f} {y + radius - k:.2f} "
+            f"{x + width:.2f} {y + radius:.2f} c "
+            f"{x + width:.2f} {y + height - radius:.2f} l "
+            f"{x + width:.2f} {y + height - radius + k:.2f} "
+            f"{x + width - radius + k:.2f} {y + height:.2f} "
+            f"{x + width - radius:.2f} {y + height:.2f} c "
+            f"{x + radius:.2f} {y + height:.2f} l "
+            f"{x + radius - k:.2f} {y + height:.2f} "
+            f"{x:.2f} {y + height - radius + k:.2f} "
+            f"{x:.2f} {y + height - radius:.2f} c "
+            f"{x:.2f} {y + radius:.2f} l "
+            f"{x:.2f} {y + radius - k:.2f} "
+            f"{x + radius - k:.2f} {y:.2f} "
+            f"{x + radius:.2f} {y:.2f} c h f"
         )
 
     def line(self, x1, y1, x2, y2, color=GRID, width=0.7):
@@ -651,8 +704,66 @@ class _PDFLayout:
         self.y -= 3
 
 
+    def comparison_attachment_card(self):
+        """Draw a visible Comparison Agent PDF attachment card."""
+        self.ensure(78)
+
+        x = self.LEFT
+        width = self.CONTENT_WIDTH
+        height = 54
+        bottom = self.y - height
+
+        # Light card background and teal accent.
+        self.rect(x, bottom, width, height, (0.94, 0.965, 0.97))
+        self.rect(x, bottom, 4, height, GREEN_EMERALD)
+
+        # PDF file badge.
+        self.rect(x + 14, bottom + 13, 31, 29, WHITE)
+        self.text(x + 19, bottom + 24, "PDF", 8, True, GREEN_FOREST)
+
+        # Attachment title and supporting description.
+        self.text(
+            x + 55, bottom + 34,
+            "ATTACHED: COMPARISON AGENT PDF",
+            9, True, GREEN_DARK,
+        )
+        self.text(
+            x + 55, bottom + 18,
+            "Metric-wise analysis, evidence and comparison results",
+            7.5, False, TEXT_MUTED,
+        )
+
+        # Visible Open PDF button.
+        button_x = x + width - 112
+        button_y = bottom + 13
+        self.round_rect(
+            button_x, button_y, 100, 29, 14,
+            (0.88, 0.96, 0.89),
+        )
+        self.text(
+            button_x + 17, button_y + 10,
+            "OPEN PDF",
+            8, True, (0.16, 0.39, 0.25),
+        )
+
+        # Store the exact clickable button coordinates for the API layer.
+        self.comparison_card_position = (
+            self.page_number - 1,
+            [
+                button_x - 3,
+                button_y - 3,
+                button_x + 103,
+                button_y + 32,
+            ],
+        )
+
+        # Separate the attachment card clearly from the next section.
+        self.y = bottom - 30
+
     def section(self, title):
-        self.ensure(42)
+        # Reserve enough room and keep a clear gap after preceding content.
+        self.ensure(60)
+        self.y -= 12
 
         self.rect(
             self.LEFT,
@@ -762,7 +873,7 @@ class _PDFLayout:
         if not cards:
             return
 
-        gap = 12
+        gap = 10
         column_width = (
             self.CONTENT_WIDTH - gap * (len(cards) - 1)
         ) / len(cards)
@@ -772,7 +883,7 @@ class _PDFLayout:
         def wrap_card_text(value, font_size):
             max_chars = max(
                 6,
-                int((column_width - 12) / (font_size * 0.52))
+                int((column_width - 18) / (font_size * 0.52))
             )
 
             return textwrap.wrap(
@@ -823,7 +934,7 @@ class _PDFLayout:
                 row_height,
                 CARD_COLORS[card_index % len(CARD_COLORS)],
             )
-            text_x = x + 4
+            text_x = x + 7
             current_y = self.y - 12
 
             for line in label_lines:
@@ -877,12 +988,12 @@ class _PDFLayout:
             )
             return
 
-        self.ensure(175)
+        self.ensure(195)
 
         self.text(48, self.y, title, 9, True, GREEN_DARK)
         self.y -= 15
 
-        x_left = 80
+        x_left = 90
         x_right = 535
         y_bottom = self.y - 105
         y_top = self.y - 15
@@ -952,7 +1063,7 @@ class _PDFLayout:
                 TEXT_MUTED,
             )
 
-        self.y = y_bottom - 30
+        self.y = y_bottom - 34
 
     def comparison_chart(self, entries, title="Balance sheet comparison"):
         valid = [
@@ -1248,8 +1359,8 @@ def _build_pdf_pages(report: dict) -> list[list[str]]:
     for item in report.get("executive_summary", []):
         layout.paragraph(f"- {item}", 8.8)
 
-    # 2. Financial Performance
-    layout.section("2. Financial Performance")
+    # 2. Key Financials
+    layout.section("2. Key Financials")
 
     metric_rows = []
 
@@ -1272,15 +1383,16 @@ def _build_pdf_pages(report: dict) -> list[list[str]]:
         metric_rows.append([
             str(label),
             str(period),
+            str(metric.get("statement_basis") or "Not specified").replace("_", " ").title(),
             f"{value} {unit}".strip(),
             source,
         ])
 
     if metric_rows:
         layout.table(
-            ["Metric", "Period", "Value", "Source"],
+            ["Metric", "Period", "Basis", "Value", "Source"],
             metric_rows,
-            [145, 75, 190, 101],
+            [112, 62, 82, 155, 100],
         )
     else:
         layout.paragraph("No non-null financial metrics were found.")
@@ -1292,101 +1404,107 @@ def _build_pdf_pages(report: dict) -> list[list[str]]:
     if not isinstance(trend, dict):
         trend = {}
 
-    periods = trend.get("periods", [])
-    values = trend.get("values", [])
+    # Chart from the original extracted metric rows, not the separately
+    # normalized trend series. This prevents a report table in INR crores
+    # from being paired with chart values converted to INR millions.
+    revenue_items = _normalize_metric_items(
+        "Revenue", raw_result.get("revenue")
+    )
+    consolidated_items = [
+        item for item in revenue_items
+        if str(item.get("statement_basis") or "").strip().lower() == "consolidated"
+    ]
+    if consolidated_items:
+        revenue_items = consolidated_items
+    elif revenue_items:
+        available_bases = {
+            str(item.get("statement_basis") or "").strip().lower()
+            for item in revenue_items
+        }
+        if len(available_bases) > 1:
+            revenue_items = []
 
-    if (
-        isinstance(periods, list)
-        and isinstance(values, list)
-        and periods
-        and values
-    ):
-        trend_rows = [
-            [str(period), _format_number(value)]
-            for period, value in zip(periods, values)
-            if _number(value) is not None
-        ]
+    unit_groups = {}
+    for item in revenue_items:
+        unit_groups.setdefault(str(item.get("unit") or "").strip(), []).append(item)
+    if len(unit_groups) == 1:
+        revenue_items = next(iter(unit_groups.values()))
+    elif unit_groups:
+        # Prefer no chart over silently mixing currencies/scales.
+        revenue_items = []
 
-        if trend_rows:
-            layout.table(
-                ["Fiscal Period", "Revenue"],
-                trend_rows,
-                [180, 331],
-            )
+    revenue_items = sorted(
+        revenue_items,
+        key=lambda item: str(item.get("fiscal_period") or ""),
+    )
+    labels = [str(item.get("fiscal_period") or "Period") for item in revenue_items]
+    vals = [item["value"] for item in revenue_items]
 
-        if len(trend_rows) >= 2:
-            layout.line_chart(
-                periods,
-                values,
-                "Revenue over reported periods",
-            )
-
-        direction = trend.get("direction")
-        change = _number(trend.get("percentage_change"))
-
-        if direction:
-            sentence = f"Direction: {str(direction).capitalize()}."
-
-            if change is not None:
-                sentence += (
-                    f" Overall percentage change: {change:.2f}%."
-                )
-
-            layout.paragraph(sentence, 8)
-
+    if len(revenue_items) >= 2:
+        unit_label = revenue_items[0].get("unit") or "reported units"
+        layout.table(
+            ["Fiscal Period", f"Revenue ({unit_label})"],
+            [[label, _format_number(value)] for label, value in zip(labels, vals)],
+            [180, 331],
+        )
+        layout.line_chart(labels, vals, "Revenue over reported periods")
     else:
-        revenue_items = _normalize_metric_items(
-            "Revenue",
-            raw_result.get("revenue"),
+        layout.paragraph(
+            "A revenue trend chart was not generated because at least two "
+            "period-aligned values with the same verified unit and statement "
+            "basis were not available."
         )
 
-        revenue_items = sorted(
-            revenue_items,
-            key=lambda item: str(item.get("fiscal_period") or ""),
-        )
-
-        if len(revenue_items) >= 2:
-            labels = [
-                str(item.get("fiscal_period") or "Period")
-                for item in revenue_items
-            ]
-
-            vals = [item["value"] for item in revenue_items]
-
-            layout.table(
-                ["Fiscal Period", "Revenue"],
-                [
-                    [label, _format_number(value)]
-                    for label, value in zip(labels, vals)
-                ],
-                [180, 331],
-            )
-
-            layout.line_chart(
-                labels,
-                vals,
-                "Revenue over reported periods",
-            )
-        else:
-            layout.paragraph(
-                "Revenue trend information was not available. "
-                "A trend is not inferred from a single value."
-            )
+    direction = trend.get("direction")
+    change = _number(trend.get("percentage_change"))
+    if direction:
+        sentence = f"Direction: {str(direction).capitalize()}."
+        if change is not None:
+            sentence += f" Overall percentage change: {change:.2f}%."
+        layout.paragraph(sentence, 8)
 
     # 4. Balance Sheet Snapshot
     layout.section("4. Balance Sheet Snapshot")
 
-    balance_items = []
-
+    balance_candidates = {}
     for key, label in (
         ("total_assets", "Total Assets"),
         ("total_liabilities", "Total Liabilities"),
+        ("liabilities", "Total Liabilities"),
         ("shareholders_equity", "Shareholders' Equity"),
     ):
-        metric = _latest_metric(raw_result, key)
+        source_key = "liabilities" if key == "total_liabilities" and not raw_result.get(key) else key
+        items = _normalize_metric_items(label, raw_result.get(source_key))
+        if items:
+            balance_candidates[label] = items
 
-        if metric:
-            balance_items.append((label, metric["value"]))
+    # A balance-sheet snapshot is meaningful only when every plotted value
+    # shares one reporting period and one statement basis.
+    common_pairs = None
+    for items in balance_candidates.values():
+        pairs = {
+            (
+                str(item.get("fiscal_period") or ""),
+                str(item.get("statement_basis") or "").strip().lower(),
+            )
+            for item in items
+            if item.get("fiscal_period") and item.get("statement_basis")
+        }
+        common_pairs = pairs if common_pairs is None else common_pairs & pairs
+    if common_pairs:
+        consolidated_pairs = [pair for pair in common_pairs if pair[1] == "consolidated"]
+        selected_pair = max(consolidated_pairs or list(common_pairs), key=lambda pair: pair[0])
+        balance_items = []
+        for label, items in balance_candidates.items():
+            match = [
+                item for item in items
+                if (str(item.get("fiscal_period") or ""),
+                    str(item.get("statement_basis") or "").strip().lower()) == selected_pair
+            ]
+            if len(match) == 1:
+                balance_items.append((label, match[0]["value"]))
+    else:
+        balance_items = []
 
     if len(balance_items) >= 2:
         layout.comparison_chart(balance_items)
@@ -1408,8 +1526,9 @@ def _build_pdf_pages(report: dict) -> list[list[str]]:
 
     else:
         layout.paragraph(
-            "Balance sheet comparison was not generated because comparable "
-            "asset, liability or equity values were not present."
+            "A balance-sheet snapshot was not generated because asset, "
+            "liability and equity values did not share a verified reporting "
+            "period and statement basis. No mixed-basis chart was produced."
         )
 
     # 5. Financial Ratios
@@ -1542,8 +1661,51 @@ def _build_pdf_pages(report: dict) -> list[list[str]]:
     else:
         layout.paragraph("No saved red-flag findings are available.")
 
-    # 8. Source Evidence
-    layout.section("8. Source Evidence and Citations")
+    # 8. Company Comparison
+    layout.section("8. Company Comparison")
+
+    comparison = report.get("company_comparison", {})
+    comparison_items = (
+        comparison.get("comparisons", [])
+        if isinstance(comparison, dict) else []
+    )
+
+    if comparison_items:
+        layout.comparison_attachment_card()
+    else:
+        layout.paragraph(
+            "No company comparison PDF is attached. Run the Comparison Agent "
+            "with at least two eligible reports to generate one.",
+            8,
+        )
+
+    # 9. Outlook (historical signals only; no unsupported forecast)
+    layout.section("9. Outlook")
+    outlook = report.get("outlook", {})
+    outlook_trend = outlook.get("revenue_trend", {}) if isinstance(outlook, dict) else {}
+    trend_periods = outlook_trend.get("periods", []) if isinstance(outlook_trend, dict) else []
+    trend_change = _number(outlook_trend.get("percentage_change")) if isinstance(outlook_trend, dict) else None
+    if trend_periods and trend_change is not None:
+        layout.paragraph(
+            f"Historical revenue movement across {', '.join(str(x) for x in trend_periods)}: {trend_change:.2f}%. "
+            "This is a backward-looking observation, not a forecast.",
+            8,
+        )
+    else:
+        layout.paragraph(
+            "A reliable historical revenue trend was not available. No forward forecast is produced.",
+            8,
+        )
+    if findings:
+        layout.paragraph(
+            f"Risk context: {len(findings)} saved red-flag finding(s) should be reviewed before drawing an outlook.",
+            8,
+        )
+    else:
+        layout.paragraph("No saved red-flag findings were available for outlook context.", 8)
+
+    # 10. Source Evidence
+    layout.section("10. Source Evidence and Citations")
 
     cited_metrics = [
         metric for metric in metrics
@@ -1579,8 +1741,8 @@ def _build_pdf_pages(report: dict) -> list[list[str]]:
             "No source-page evidence was supplied by the extraction agent."
         )
 
-    # 9. Report Limitations
-    layout.section("9. Report Limitations")
+    # 11. Report Limitations
+    layout.section("11. Report Limitations")
 
     for limitation in report.get("limitations", []):
         layout.paragraph(f"- {limitation}", 8)
@@ -1604,7 +1766,10 @@ def _build_pdf_pages(report: dict) -> list[list[str]]:
         WHITE,
     )
 
-    return layout.finish()
+    pages = layout.finish()
+    if isinstance(report, dict):
+        report["_comparison_card_position"] = layout.comparison_card_position
+    return pages
 
 
 # ================================================================

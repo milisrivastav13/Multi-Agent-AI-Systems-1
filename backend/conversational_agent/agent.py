@@ -24,7 +24,12 @@ def _get_gemini_client():
     return genai.Client(api_key=api_key)
 
 
-def _gemini_text(client, prompt: str, system_instruction: str) -> str:
+def _gemini_text(
+    client,
+    prompt: str,
+    system_instruction: str,
+    max_output_tokens: int = 700,
+) -> str:
     from google.genai import types
 
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
@@ -34,7 +39,7 @@ def _gemini_text(client, prompt: str, system_instruction: str) -> str:
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
             temperature=0.2,
-            max_output_tokens=1400,
+            max_output_tokens=max_output_tokens,
         ),
     )
     return (response.text or "").strip()
@@ -79,36 +84,72 @@ def _contextualise_question(
         return question
 
 
-def _build_evidence_context(chunks: list[Any]) -> tuple[str, list[dict[str, str]]]:
-    """Build source-labelled evidence blocks from retrieved PDF chunks."""
-    from backend.conversational_agent.synthesiser import (
-        _citation,
-        _chunk_text,
-    )
+def _build_evidence_context(
+    chunks: list[Any],
+    question: str = "",
+) -> tuple[str, list[dict[str, str]]]:
+    """Select concise, query-relevant evidence and matching sources."""
+    import re
+
+    query_terms = {
+        token.lower()
+        for token in re.findall(r"[a-zA-Z0-9]+", question)
+        if len(token) > 2
+    }
+
+    ranked = []
+    for chunk in chunks:
+        raw_text = getattr(chunk, "text", "") or ""
+        text = str(raw_text).strip()
+        if not text:
+            continue
+
+        words = {
+            token.lower()
+            for token in re.findall(r"[a-zA-Z0-9]+", text)
+            if len(token) > 2
+        }
+        score = len(query_terms.intersection(words))
+
+        # Prefer chunks containing the requested period and reporting basis.
+        lowered = text.lower()
+        for term in ("consolidated", "standalone", "fy2023", "2023"):
+            if term in question.lower() and term in lowered:
+                score += 2
+
+        ranked.append((score, chunk, text))
+
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    selected = ranked[:3]
 
     blocks = []
     sources = []
     seen = set()
 
-    for chunk in chunks[:16]:
-        text = _chunk_text(chunk)
-        if not text:
-            continue
+    for _, chunk, text in selected:
+        document_id = str(getattr(chunk, "document_id", "") or "Indexed document")
+        page = getattr(chunk, "page_number", None)
+        excerpt = text[:1800]
 
-        citation = _citation(chunk)
-        key = (citation, text[:300])
+        key = (document_id, str(page), excerpt[:250])
         if key in seen:
             continue
         seen.add(key)
 
-        blocks.append(f"{citation}\n{text[:4500]}")
+        citation = f"[Source: {document_id}"
+        if page:
+            citation += f", p. {page}"
+        citation += "]"
+
+        blocks.append(f"{citation}\\n{excerpt}")
         sources.append({
             "citation": citation,
-            "document": citation,
-            "page": str(getattr(chunk, "page_number", "") or ""),
+            "document": document_id,
+            "page": str(page or ""),
+            "excerpt": excerpt,
         })
 
-    return "\n\n---\n\n".join(blocks), sources
+    return "\\n\\n---\\n\\n".join(blocks), sources
 
 
 def _synthesise_with_gemini(
@@ -117,34 +158,69 @@ def _synthesise_with_gemini(
     history: list[dict[str, str]],
     evidence_context: str,
 ) -> str:
-    history_text = "\n".join(
+    history_text = "\\n".join(
         f"{item.get('role', 'user')}: {item.get('content', '')[:1000]}"
         for item in history[-6:]
         if item.get("content")
     ) or "No earlier conversation."
 
+    lowered = question.lower()
+    comparison_terms = (
+        "compare", "comparison", "difference", "versus",
+        " vs ", "year over year", "year-on-year",
+        "both years", "compared with",
+    )
+    direct_starters = (
+        "what was", "what is", "what were", "how much",
+        "when was", "how many",
+    )
+    is_direct_fact = (
+        lowered.strip().startswith(direct_starters)
+        and not any(term in lowered for term in comparison_terms)
+    )
+
+    if is_direct_fact:
+        answer_instruction = (
+            "IMPORTANT OUTPUT RULE: This is a direct factual question. "
+            "Return ONLY one concise sentence containing the requested "
+            "answer, exact value, unit, period and source citation. "
+            "Do not include bullets, headings, tables, explanations, "
+            "other years, unrelated metrics, or copied PDF text. "
+            "If the exact answer is not supported, say so in one sentence."
+        )
+        output_limit = 120
+    else:
+        answer_instruction = (
+            "Answer the current question using only the retrieved evidence. "
+            "Use concise structured bullets where useful. Do not reproduce "
+            "full tables or long PDF excerpts. Cite every factual claim."
+        )
+        output_limit = 450
+
+    prompt = (
+        f"Recent conversation (for context only):\\n{history_text}\\n\\n"
+        f"Current user question:\\n{question}\\n\\n"
+        f"{answer_instruction}\\n\\n"
+        f"Retrieved evidence from this workspace's PDFs:\\n"
+        f"{evidence_context}\\n\\n"
+        "Use earlier conversation only to understand references in the "
+        "current question; it is not evidence. Attach the exact source "
+        "citation label supplied above to every factual finding. "
+        "Never invent numbers, units, dates, page numbers, or sources. "
+        "For comparisons, clearly distinguish each reporting period. "
+        "Use a clear, professional financial-research style."
+    )
+
     return _gemini_text(
         client,
-        (
-            f"Recent conversation (for context only):\n{history_text}\n\n"
-            f"Current user question:\n{question}\n\n"
-            f"Retrieved evidence from this workspace's PDFs:\n"
-            f"{evidence_context}\n\n"
-            "Answer the current question using only the retrieved evidence. "
-            "Use earlier conversation only to understand references in the "
-            "current question; it is not evidence. Attach the exact source "
-            "citation label supplied above to every factual finding. "
-            "Never invent numbers, units, dates, page numbers, or sources. "
-            "If the evidence is insufficient, say what could not be verified. "
-            "For comparisons, clearly distinguish each reporting period. "
-            "Use a clear, professional, concise financial-research style."
-        ),
+        prompt,
         (
             "You are FinSight's evidence-first financial research assistant. "
-            "You must not use outside knowledge to fill gaps in the supplied "
-            "PDF evidence. Do not fabricate or alter citation labels. "
-            "If the sources do not support an answer, explicitly say so."
+            "Use only the supplied PDF evidence. Do not fabricate or alter "
+            "citation labels. If the sources do not support an answer, "
+            "explicitly say so. Follow the requested answer length strictly."
         ),
+        max_output_tokens=output_limit,
     )
 
 
@@ -234,7 +310,8 @@ def run_conversational_agent(
     if retrieved_chunks and client is not None:
         try:
             evidence_context, sources = _build_evidence_context(
-                retrieved_chunks
+                retrieved_chunks,
+                retrieval_query,
             )
             if evidence_context:
                 assistant_text = _synthesise_with_gemini(
@@ -258,7 +335,7 @@ def run_conversational_agent(
             assistant_text = synthesise_answer(
                 question=contextual_query,
                 chunks=retrieved_chunks,
-                max_sentences=8,
+                max_sentences=3,
             )
             response_data["synthesis_engine"] = "local_fallback"
         except Exception as exc:

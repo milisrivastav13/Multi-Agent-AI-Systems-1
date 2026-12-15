@@ -3,7 +3,7 @@
 import logging
 import re
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from typing import Literal
 
@@ -15,6 +15,8 @@ from backend.comparison_agent.agent import (
     compare_documents,
 )
 from backend.comparison_agent.models import ComparisonRequest
+from backend.comparison_agent.pdf_report import build_comparison_report_pdf
+from backend.database.db import get_document_by_id_for_owner
 
 logger = logging.getLogger(__name__)
 
@@ -94,11 +96,21 @@ def _get_periods(result):
 
 
 @router.post("/compare")
-async def compare_financial_documents(request: CompareDocumentsBody):
-    """Compare financial data across companies or financial years."""
+async def compare_financial_documents(
+    body: CompareDocumentsBody,
+    request: Request,
+):
+    """Compare only documents owned by the authenticated user."""
+
+    owner_id = request.state.current_user.id
+
+    for document_id in body.document_ids:
+        document = await get_document_by_id_for_owner(document_id, owner_id)
+        if not document:
+            raise HTTPException(status_code=404, detail="Document not found")
 
     comparison_request = ComparisonRequest(
-        document_ids=request.document_ids
+        document_ids=body.document_ids
     )
 
     try:
@@ -113,7 +125,7 @@ async def compare_financial_documents(request: CompareDocumentsBody):
             name for name in company_names if name
         }
 
-        if request.comparison_mode == "company":
+        if body.comparison_mode == "company":
             if len(identified_names) == 1 and len(result.companies) >= 2:
                 raise HTTPException(
                     status_code=400,
@@ -131,7 +143,7 @@ async def compare_financial_documents(request: CompareDocumentsBody):
                     "drawing company-level conclusions."
                 )
 
-        elif request.comparison_mode == "year":
+        elif body.comparison_mode == "year":
             if len(identified_names) > 1:
                 raise HTTPException(
                     status_code=400,
@@ -156,11 +168,11 @@ async def compare_financial_documents(request: CompareDocumentsBody):
                 )
 
         response = result.to_dict()
-        response["comparison_mode"] = request.comparison_mode
+        response["comparison_mode"] = body.comparison_mode
 
         response["comparison_label"] = (
             "Company Benchmarking"
-            if request.comparison_mode == "company"
+            if body.comparison_mode == "company"
             else "Year-wise Analysis"
         )
 
@@ -202,4 +214,35 @@ async def compare_financial_documents(request: CompareDocumentsBody):
         raise HTTPException(
             status_code=500,
             detail="Financial comparison failed unexpectedly.",
+        ) from exc
+
+
+@router.post("/compare/pdf")
+async def download_comparison_pdf(body: CompareDocumentsBody, request: Request):
+    """Generate a PDF from the validated financial comparison."""
+    try:
+        comparison = await compare_financial_documents(body, request)
+        pdf_bytes = build_comparison_report_pdf(comparison)
+
+        if not isinstance(pdf_bytes, bytes) or not pdf_bytes.startswith(b"%PDF"):
+            raise ValueError("Invalid PDF output from comparison report generator.")
+
+        filename = (
+            "finsight-year-wise-analysis.pdf"
+            if body.comparison_mode == "year"
+            else "finsight-company-benchmarking.pdf"
+        )
+
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Comparison PDF generation failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate the comparison PDF.",
         ) from exc

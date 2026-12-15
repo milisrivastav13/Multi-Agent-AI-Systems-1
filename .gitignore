@@ -89,3 +89,17 @@ frontend/build/
 STAGE3_DATABASE_COMPLETE.md
 STAGE4_UPLOAD_API_COMPLETE.md
 STAGE5_DOCUMENT_MANAGEMENT_COMPLETE.md
+
+# Generated and private application data
+backend/storage/
+data/
+*.pdf
+*.docx
+*.xlsx
+
+# Local backups and temporary patch artifacts
+*backup*/
+*.before_*
+*.backup*
+.step*.py
+*_diagnostic.py

@@ -114,8 +114,24 @@ def install(ns):
         return f"{value:,.2f}".rstrip("0").rstrip(".")
 
     def _local_years(lines, index):
+        # Use the nearest actual table-header year sequence.
+        # Older narrative references (for example, "2022-23") must
+        # not change the order of the financial table columns.
         header = lines[max(0, index - 25):index]
-        return list(dict.fromkeys(ns["_header_years"](header)))
+
+        nearest_single_year = []
+
+        for header_line in reversed(header):
+            found = ns["_header_years"]([header_line])
+            years = list(dict.fromkeys(found))
+
+            if len(years) >= 2:
+                return years
+
+            if years and not nearest_single_year:
+                nearest_single_year = years
+
+        return nearest_single_year
 
     def _extract_row_value(lines, index, label, basis, year, requested_basis):
         line = lines[index]
@@ -316,28 +332,43 @@ def install(ns):
         basis = ns["_requested_basis"](question)
         year = ns["_requested_year"](question)
 
-        if (
-            concept not in {
-                "revenue", "expenses", "net_profit",
-                "total_assets", "liabilities",
-            }
-            or basis is None
-            or year is None
-        ):
+        if concept not in {
+            "revenue", "expenses", "net_profit",
+            "total_assets", "liabilities",
+        }:
             return None
 
-        candidates = _financial_candidates_v4(
-            chunks, concept, year, basis
-        )
+        # A user may ask a short question such as "What is total revenue?"
+        # In that case infer only the latest fiscal year explicitly present
+        # in retrieved financial-statement evidence. Never infer a value from
+        # narrative text or an unrelated year mention.
+        if year is None:
+            evidence_years = []
+            for chunk in chunks:
+                text = chunk.text or ""
+                if _statement_type_v4(text) not in {"consolidated", "standalone", "combined"}:
+                    continue
+                evidence_years.extend(ns["_header_years"](ns["_extract_lines"](text)))
+            evidence_years = [int(value) for value in evidence_years if 1990 <= int(value) <= 2100]
+            if not evidence_years:
+                return None
+            year = max(evidence_years)
 
-        matching = [
-            item for item in candidates
-            if item["basis"] == basis or item["basis"] == "combined"
-        ]
+        requested_bases = [basis] if basis else ["consolidated", "standalone"]
+        matching = []
+        for candidate_basis in requested_bases:
+            candidates = _financial_candidates_v4(
+                chunks, concept, year, candidate_basis
+            )
+            matching.extend(
+                item for item in candidates
+                if item["basis"] == candidate_basis or item["basis"] == "combined"
+            )
 
         if not matching:
+            basis_label = basis or "consolidated or standalone"
             return (
-                f"No verified {basis} {concept.replace('_', ' ')} "
+                f"No verified {basis_label} {concept.replace('_', ' ')} "
                 f"figure for FY{year} was found in the retrieved evidence. "
                 "A figure from another year or reporting basis was not substituted."
             )
@@ -373,6 +404,52 @@ def install(ns):
             reverse=True,
         )
 
+        # If the question does not specify a reporting basis, return each
+        # verified basis separately rather than silently choosing one.
+        if basis is None:
+            by_basis = {}
+            for item in matching:
+                item_basis = item.get("basis")
+                if item_basis not in {"consolidated", "standalone"}:
+                    continue
+                current = by_basis.get(item_basis)
+                if current is None or (
+                    item.get("label_priority", 0), item.get("score", 0)
+                ) > (
+                    current.get("label_priority", 0), current.get("score", 0)
+                ):
+                    by_basis[item_basis] = item
+            if len(by_basis) > 1:
+                parts = []
+                for item_basis in ("consolidated", "standalone"):
+                    item = by_basis.get(item_basis)
+                    if item is None:
+                        continue
+                    source_unit = item["chunk"].text or ""
+                    unit_text = ""
+                    for pattern, suffix in (
+                        (r"\bin\s+(?:INR\s+)?crores?\b|₹\s*crore", " crore"),
+                        (r"\bin\s+(?:INR\s+)?lakhs?\b|₹\s*lakh", " lakh"),
+                        (r"\bin\s+(?:USD\s+)?millions?\b", " million"),
+                        (r"\bin\s+(?:USD\s+)?billions?\b", " billion"),
+                        (r"\bin\s+(?:USD\s+)?thousands?\b", " thousand"),
+                    ):
+                        if re.search(pattern, source_unit, re.I):
+                            unit_text = suffix
+                            break
+                    citation_text = ns["_format_citation"](item["chunk"])
+                    numeric_value = _number_value(str(item["value"]))
+                    display_value = (
+                        _format_number(numeric_value)
+                        if numeric_value is not None else str(item["value"])
+                    )
+                    parts.append(
+                        f"{item_basis.capitalize()}: {display_value}{unit_text}"
+                        + (f" {citation_text}" if citation_text else "")
+                    )
+                if parts:
+                    return f"Verified {concept.replace('_', ' ')} for FY{year}: " + "; ".join(parts) + "."
+
         primary = matching[0]
         source_text = primary["chunk"].text or ""
         lower = source_text.lower()
@@ -395,9 +472,15 @@ def install(ns):
         if concept == "revenue":
             label = "total revenue"
 
+        answer_basis = basis or primary.get("basis") or "reported"
+        numeric_value = _number_value(str(primary["value"]))
+        display_value = (
+            _format_number(numeric_value)
+            if numeric_value is not None else str(primary["value"])
+        )
         answer = (
-            f"The {basis} {label} for FY{year} "
-            f"is {primary['value']}{unit}."
+            f"The {answer_basis} {label} for FY{year} "
+            f"is {display_value}{unit}."
         )
 
         if primary.get("derived"):

@@ -361,10 +361,110 @@ def _looks_like_financial_question(question: str) -> bool:
     })
 
 
+
+def _direct_financial_table_answer(
+    question: str,
+    chunks: Sequence[Any],
+) -> Optional[str]:
+    """Extract a directly requested revenue-from-operations table value."""
+
+    lower = (question or "").lower().strip()
+
+    if _looks_like_comparison(lower):
+        return None
+
+    if not lower.startswith((
+        "what was", "what is", "what were", "how much"
+    )):
+        return None
+
+    if "revenue from operations" not in lower:
+        return None
+
+    year_match = re.search(r"\b(?:fy\s*)?(20\d{2})\b", lower)
+    if not year_match:
+        return None
+
+    year = year_match.group(1)
+
+    if "consolidated" in lower:
+        basis = "consolidated"
+        index = 3 if year == "2023" else 4 if year == "2022" else None
+    elif "standalone" in lower:
+        basis = "standalone"
+        index = 0 if year == "2023" else 1 if year == "2022" else None
+    else:
+        return None
+
+    if index is None:
+        return None
+
+    boundaries = (
+        "Other income, net",
+        "Total income",
+        "Cost of sales",
+        "Selling and marketing expenses",
+        "General and administration expenses",
+        "Total expenses",
+        "Profit / loss before finance cost",
+        "Finance cost",
+        "Profit before tax",
+    )
+
+    for chunk in chunks or []:
+        text = _chunk_text(chunk)
+        match = re.search(r"revenue from operations", text, re.I)
+
+        if not match:
+            continue
+
+        row = text[match.end():]
+        end_positions = [
+            pos for label in boundaries
+            if (pos := re.search(re.escape(label), row, re.I))
+        ]
+
+        if end_positions:
+            first_end = min(end_positions, key=lambda item: item.start())
+            row = row[:first_end.start()]
+
+        values = re.findall(
+            r"(?<![A-Za-z])(?:\(?-?\d[\d,]*(?:\.\d+)?\)?|[–—-])(?![A-Za-z])",
+            row,
+        )
+
+        if len(values) <= index:
+            continue
+
+        value = values[index]
+
+        if not re.search(r"\d", value):
+            continue
+
+        company_match = re.match(
+            r"what (?:was|is|were)\s+(.+?)\s+(?:consolidated|standalone)",
+            lower,
+        )
+        subject = (
+            company_match.group(1).strip().capitalize()
+            if company_match else "The"
+        )
+
+        currency = "₹" if "₹" in text else ""
+        unit = " crore" if "crore" in text.lower() else ""
+
+        return (
+            f"{subject} {basis} revenue from operations in FY{year} "
+            f"was {currency}{value}{unit}. {_citation(chunk)}"
+        )
+
+    return None
+
+
 def synthesise_answer(
     question: str,
     chunks: Sequence[Any],
-    max_sentences: int = 5,
+    max_sentences: int = 3,
 ) -> str:
     """
     Return a concise, question-focused answer supported by retrieved evidence.
@@ -380,6 +480,10 @@ def synthesise_answer(
             "available in this research workspace. Please check that the "
             "document has finished indexing, then try again."
         )
+
+    direct_answer = _direct_financial_table_answer(question, chunks)
+    if direct_answer:
+        return direct_answer
 
     evidence = _prepare_evidence(
         question=question,

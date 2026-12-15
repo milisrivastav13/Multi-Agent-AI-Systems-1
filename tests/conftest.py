@@ -75,19 +75,28 @@ async def _test_db_file_paths() -> list:
 @pytest.fixture(scope="session")
 def client():
     """
-    Session-scoped FastAPI test client.
+    Session-scoped authenticated test client.
 
-    Using TestClient as a context manager guarantees that the ASGI lifespan
-    (startup / shutdown events) runs exactly once per test session:
-      - startup: initialises test_documents.db, creates the uploads directory
-      - shutdown: logs clean shutdown
-
-    The database is redirected to test_documents.db via the env var set above,
-    so no production data is touched.
+    Production authentication remains enabled. Tests receive a controlled
+    test identity through FastAPI dependency overrides.
     """
-    from backend.main import app
-    with TestClient(app) as c:
-        yield c
+    from types import SimpleNamespace
+    from backend.main import app, current_user
+
+    test_user = SimpleNamespace(
+        id=1,
+        full_name="Test User",
+        email="test-user@example.invalid",
+        is_active=True,
+    )
+
+    app.dependency_overrides[current_user] = lambda: test_user
+
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        app.dependency_overrides.pop(current_user, None)
 
 
 @pytest.fixture(autouse=True)

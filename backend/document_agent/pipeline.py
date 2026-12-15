@@ -201,17 +201,22 @@ def search_documents(
     top_k: int = 5,
     document_id: Optional[str] = None,
     config: Optional[DocumentAgentConfig] = None,
+    allowed_document_ids: Optional[List[str]] = None,
 ) -> List[SearchResult]:
-    """Search indexed documents for a natural-language query.
-
-    The query is embedded with the SAME model used for indexing, then ChromaDB
-    returns the closest chunks. If document_id is given, results are restricted
-    to that document. No matches -> empty list.
-
-    Raises DocumentAgentError on embedding/search failures (callers may catch).
-    """
+    """Search indexed documents, optionally restricted to authorized IDs."""
     cfg = config if config is not None else default_config
+
     if not isinstance(query, str) or not query.strip():
         raise DocumentAgentError("query must be a non-empty string")
+
+    if allowed_document_ids is not None and not allowed_document_ids:
+        return []
+
     store = _get_vector_store(cfg)
-    return store.search(query=query, top_k=top_k, document_id=document_id)
+
+    return store.search(
+        query=query,
+        top_k=top_k,
+        document_id=document_id,
+        allowed_document_ids=allowed_document_ids,
+    )

@@ -27,7 +27,9 @@ class ComparisonValue:
     currency: Optional[str] = None
     normalized_value: Optional[float] = None
     normalized_unit: Optional[str] = None
+    statement_basis: Optional[str] = None
     page_number: Optional[int] = None
+    citation: Optional[dict[str, Any]] = None
     raw_text: Optional[str] = None
     details: Optional[dict[str, Any]] = None
     available: bool = True

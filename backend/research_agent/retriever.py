@@ -216,13 +216,28 @@ def _search_one_query(
     query: str,
     top_k: int,
     document_id: Optional[str],
+    allowed_document_ids: Optional[List[str]] = None,
 ):
     try:
-        return document_pipeline.search_documents(
+        results = document_pipeline.search_documents(
             query=query,
             top_k=top_k,
             document_id=document_id,
+            allowed_document_ids=allowed_document_ids,
         ) or []
+
+        # Defence in depth: never return chunks outside the allowed scope.
+        if allowed_document_ids is not None:
+            allowed = {str(item) for item in allowed_document_ids}
+            results = [
+                item for item in results
+                if str(
+                    getattr(item, "document_id", None)
+                    or getattr(item, "metadata", {}).get("document_id", "")
+                ) in allowed
+            ]
+
+        return results
     except DocumentAgentError as exc:
         logger.warning(
             "[research/retriever] DocumentAgentError for %r: %s",
@@ -254,9 +269,22 @@ def _interleave_results(result_groups):
     return output
 
 
-def build_retriever(top_k: int = 5):
+def build_retriever(
+    top_k: int = 5,
+    allowed_document_ids: Optional[List[str]] = None,
+):
     if not isinstance(top_k, int) or top_k <= 0:
         raise ValueError("top_k must be a positive integer")
+
+    # None preserves trusted internal legacy behaviour.
+    # An empty list deliberately means no documents are accessible.
+    scoped_ids = None
+    if allowed_document_ids is not None:
+        scoped_ids = list(dict.fromkeys(
+            str(item).strip()
+            for item in allowed_document_ids
+            if item is not None and str(item).strip()
+        ))
 
     def retriever(
         question: str,
@@ -265,6 +293,12 @@ def build_retriever(top_k: int = 5):
 
         if not isinstance(question, str) or not question.strip():
             return []
+
+        if scoped_ids is not None:
+            if not scoped_ids:
+                return []
+            if document_id is not None and str(document_id) not in scoped_ids:
+                return []
 
         clean_question = question.strip()
         financial = _is_financial_query(clean_question)
@@ -286,6 +320,7 @@ def build_retriever(top_k: int = 5):
                     query=search_query,
                     top_k=per_query_k,
                     document_id=document_id,
+                    allowed_document_ids=scoped_ids,
                 )
             )
 

@@ -127,19 +127,48 @@ class VectorStore:
         query: str,
         top_k: int = 5,
         document_id: Optional[str] = None,
+        allowed_document_ids: Optional[List[str]] = None,
     ) -> List[SearchResult]:
-        """Embed the query and return the most similar chunks from ChromaDB.
+        """Search only the requested document scope.
 
-        If document_id is given, results are restricted to that document. An
-        empty collection (or no matches) returns an empty list.
+        allowed_document_ids:
+          - None: preserve legacy unrestricted behaviour for trusted internal callers.
+          - []: fail closed; return no results.
+          - [ids]: restrict results to those document IDs.
         """
-        if top_k <= 0:
+        if not isinstance(top_k, int) or top_k <= 0:
             raise VectorStoreError("top_k must be a positive integer")
 
-        collection = self._ensure_collection()
-        query_embeddings = self._embedder.embed([query])  # list of one vector
+        if not isinstance(query, str) or not query.strip():
+            raise VectorStoreError("query must be a non-empty string")
 
-        where = {"document_id": document_id} if document_id else None
+        if allowed_document_ids is not None:
+            if not allowed_document_ids:
+                return []
+
+            allowed_ids = list(dict.fromkeys(
+                str(item).strip()
+                for item in allowed_document_ids
+                if item is not None and str(item).strip()
+            ))
+            if not allowed_ids:
+                return []
+
+            if document_id is not None:
+                if document_id not in allowed_ids:
+                    return []
+                where = {"$and": [
+                    {"document_id": document_id},
+                    {"document_id": {"$in": allowed_ids}},
+                ]}
+            else:
+                where = {"document_id": {"$in": allowed_ids}}
+        else:
+            where = {"document_id": document_id} if document_id else None
+
+        collection = self._ensure_collection()
+        query_embeddings = self._embedder.embed([query])
+
         try:
             raw = collection.query(
                 query_embeddings=query_embeddings,
@@ -147,21 +176,32 @@ class VectorStore:
                 where=where,
             )
         except Exception as e:
-            raise VectorStoreError(f"Similarity search failed: {e}") from e
+            raise VectorStoreError(
+                f"Similarity search failed: {e}"
+            ) from e
 
-        # collection.query returns lists-of-lists (one per query); we sent one.
         ids = (raw.get("ids") or [[]])[0]
         documents = (raw.get("documents") or [[]])[0]
         metadatas = (raw.get("metadatas") or [[]])[0]
         distances = (raw.get("distances") or [[]])[0]
 
         results: List[SearchResult] = []
-        for i, _id in enumerate(ids):
+
+        for i, chunk_id in enumerate(ids):
+            metadata = metadatas[i] if i < len(metadatas) else {}
+            result_document_id = metadata.get("document_id")
+
+            # Defence in depth: reject anything outside the authorized scope.
+            if allowed_document_ids is not None:
+                if result_document_id not in allowed_ids:
+                    continue
+
             results.append(
                 SearchResult(
                     text=documents[i] if i < len(documents) else "",
-                    metadata=metadatas[i] if i < len(metadatas) else {},
+                    metadata=metadata,
                     score=distances[i] if i < len(distances) else None,
                 )
             )
+
         return results

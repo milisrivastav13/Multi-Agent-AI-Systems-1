@@ -24,6 +24,7 @@ class FinancialMetric:
     page_number: Optional[int] = None
     raw_text: Optional[str] = None
     citation: dict = field(default_factory=dict)
+    statement_basis: str = "unknown"
 
 
 @dataclass
@@ -128,6 +129,7 @@ class FinancialMetricSchema(BaseModel):
     page_number: int | None = Field(default=None, ge=1)
     raw_text: str | None = None
     citation: CitationSchema | None = None
+    statement_basis: str = "unknown"
 
 
 class FinancialRatiosSchema(BaseModel):

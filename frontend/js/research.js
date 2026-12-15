@@ -684,42 +684,33 @@ function addChatMessage(role, text) {
 }
 
 function addResearchSources(message, result) {
-    const chunks = (result.sub_results || [])
-        .flatMap(item => item.chunks || []);
+    const sourcesData = Array.isArray(result.sources)
+        ? result.sources
+        : [];
 
-    if (!chunks.length) return;
+    if (!sourcesData.length) return;
 
     const sources = document.createElement("details");
     sources.className = "chat-sources";
 
     const summary = document.createElement("summary");
-    summary.textContent = `Sources and retrieved excerpts (${chunks.length})`;
+    summary.textContent = `Relevant sources (${sourcesData.length})`;
 
     const sourceList = document.createElement("div");
     sourceList.className = "chat-source-list";
 
-    chunks.forEach((chunk, index) => {
+    sourcesData.forEach((item, index) => {
         const source = document.createElement("article");
         source.className = "chat-source";
 
-        const metadata = chunk.raw_metadata || {};
-        const filename = metadata.original_filename ||
-            metadata.filename ||
-            chunk.document_id ||
-            "Indexed document";
-
-        const page = chunk.page_number ||
-            metadata.page_number ||
-            metadata.page ||
-            null;
-
         const title = document.createElement("strong");
-        title.textContent = page
-            ? `${index + 1}. ${filename} — Page ${page}`
-            : `${index + 1}. ${filename}`;
+        const documentName = item.document || "Indexed document";
+        const page = item.page ? ` — Page ${item.page}` : "";
+
+        title.textContent = `${index + 1}. ${documentName}${page}`;
 
         const excerpt = document.createElement("p");
-        excerpt.textContent = chunk.text || "No excerpt available.";
+        excerpt.textContent = item.excerpt || item.citation || "Source reference available.";
 
         source.append(title, excerpt);
         sourceList.appendChild(source);

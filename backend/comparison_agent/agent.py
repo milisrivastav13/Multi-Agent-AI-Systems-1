@@ -290,8 +290,15 @@ def _build_comparison_value(
         currency=currency,
         normalized_value=normalized_value,
         normalized_unit=normalized_unit,
-        page_number=entry.get("page_number"),
-        raw_text=entry.get("raw_text"),
+        statement_basis=(
+            str(entry.get("statement_basis")).strip().lower()
+            if entry.get("statement_basis") is not None
+            and str(entry.get("statement_basis")).strip()
+            else None
+        ),
+        page_number=entry.get("page_number") or (entry.get("citation") or {}).get("page_number"),
+        raw_text=entry.get("raw_text") or (entry.get("citation") or {}).get("text"),
+        citation=entry.get("citation") if isinstance(entry.get("citation"), dict) else None,
         available=value is not None,
     )
 
@@ -403,7 +410,21 @@ def _compare_core_metric(
                     fiscal_period=period,
                 )
 
-                if value_a.value is None or value_b.value is None:
+                basis_a = (value_a.statement_basis or "").strip().lower()
+                basis_b = (value_b.statement_basis or "").strip().lower()
+                allowed_bases = {"consolidated", "standalone"}
+                if basis_a not in allowed_bases or basis_b not in allowed_bases:
+                    difference.warning = (
+                        "Statement basis is missing or unverified; values were "
+                        "not compared. Both reports must identify consolidated "
+                        "or standalone basis."
+                    )
+                elif basis_a != basis_b:
+                    difference.warning = (
+                        f"Statement basis mismatch: {basis_a} vs {basis_b}; "
+                        "values were not compared."
+                    )
+                elif value_a.value is None or value_b.value is None:
                     difference.warning = "One or both values are unavailable."
                 elif not value_a.currency or not value_b.currency:
                     difference.warning = (
@@ -603,6 +624,24 @@ async def compare_documents(
 
     document_ids = validate_request(request)
     companies, payloads, warnings = await _retrieve_prepared_inputs(document_ids)
+
+    def _issuer_key(value: str) -> str:
+        normalized = re.sub(r"[^a-z0-9]+", " ", (value or "").lower())
+        normalized = re.sub(
+            r"\b(private|limited|ltd|incorporated|inc|corporation|corp|plc|llc|llp)\b",
+            " ", normalized,
+        )
+        return re.sub(r"\s+", " ", normalized).strip()
+
+    issuer_keys = [_issuer_key(name) for name in companies]
+    known_issuer_keys = [key for key in issuer_keys if key]
+    if len(known_issuer_keys) != len(set(known_issuer_keys)):
+        warnings.append(
+            "Multiple selected reports resolve to the same reporting entity. "
+            "Treat this as same-company period/history analysis, not as a "
+            "peer-company benchmark; overlapping fiscal periods may represent "
+            "duplicate disclosures."
+        )
 
     comparisons = [
         _compare_core_metric(

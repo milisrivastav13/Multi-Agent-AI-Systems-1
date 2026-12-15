@@ -92,3 +92,41 @@ def test_qualitative_risk_answer_uses_relevant_paragraph():
     assert answer is not None
     assert "cybersecurity" in answer.lower()
     assert "competition" in answer.lower()
+
+
+def test_short_revenue_question_uses_latest_verified_year_and_keeps_bases_separate():
+    consolidated = chunk(
+        """INFOSYS LIMITED CONSOLIDATED STATEMENT OF PROFIT AND LOSS
+        (In INR crores)
+        2024 2023
+        Revenue from operations 153670 146767""",
+        page=29,
+    )
+    standalone = chunk(
+        """INFOSYS LIMITED STANDALONE STATEMENT OF PROFIT AND LOSS
+        (In INR crores)
+        2024 2023
+        Revenue from operations 128933 124014""",
+        page=31,
+    )
+    answer = _financial_answer(
+        [consolidated, standalone], "What is the total revenue?"
+    )
+    assert answer is not None
+    assert "FY2024" in answer
+    assert "Consolidated: 153,670 crore" in answer
+    assert "Standalone: 128,933 crore" in answer
+    assert "146,767" not in answer
+
+
+def test_short_revenue_question_does_not_claim_a_basis_when_only_one_is_found():
+    item = chunk(
+        """ACME CONSOLIDATED STATEMENT OF PROFIT AND LOSS
+        (in millions)
+        2025 2024
+        Revenue 700 650"""
+    )
+    answer = _financial_answer([item], "What is revenue?")
+    assert answer is not None
+    assert "consolidated total revenue for fy2025" in answer.lower()
+    assert "None" not in answer
