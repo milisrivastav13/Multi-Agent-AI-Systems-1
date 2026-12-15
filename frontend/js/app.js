@@ -2712,40 +2712,40 @@ const dashboardAgentDefinitions = [
     {
         name: "Document Agent",
         description: "Text extraction, chunking and document indexing",
-        icon: "📄",
+        icon: "▤",
         implemented: true,
         endpoint: null
     },
     {
         name: "Financial Extraction Agent",
         description: "Financial metrics, ratios and revenue trends",
-        icon: "📊",
+        icon: "▥",
         implemented: true,
         endpoint: "financials"
     },
     {
         name: "Red Flag Agent",
         description: "Rule-based financial risk detection",
-        icon: "🚩",
+        icon: "⚑",
         implemented: true,
         endpoint: "red-flags"
     },
     {
         name: "Comparison Agent",
         description: "Cross-document financial comparison",
-        icon: "⚖️",
+        icon: "⇄",
         implemented: false
     },
     {
         name: "Research Agent",
         description: "Additional automated research workflows",
-        icon: "🔎",
+        icon: "⌕",
         implemented: false
     },
     {
         name: "Report Agent",
         description: "Automated consolidated report generation",
-        icon: "📑",
+        icon: "▧",
         implemented: false
     }
 ];
@@ -4375,21 +4375,21 @@ async function renderAgentsView() {
         {
             name: "Document Agent",
             description: "Extracts document text, creates chunks and indexes content.",
-            icon: "📄",
+            icon: "▤",
             step: "01",
             endpoint: null
         },
         {
             name: "Financial Extraction Agent",
             description: "Extracts revenue, expenses, assets, liabilities and financial ratios.",
-            icon: "📊",
+            icon: "▥",
             step: "02",
             endpoint: "financials"
         },
         {
             name: "Red Flag Agent",
             description: "Scans financial information for risk signals and warning indicators.",
-            icon: "🚩",
+            icon: "⚑",
             step: "03",
             endpoint: "red-flags"
         }
@@ -4399,17 +4399,17 @@ async function renderAgentsView() {
         {
             name: "Comparison Agent",
             description: "Cross-document financial comparison.",
-            icon: "⚖️"
+            icon: "⇄"
         },
         {
             name: "Research Agent",
             description: "Additional automated market research.",
-            icon: "🔎"
+            icon: "⌕"
         },
         {
             name: "Report Agent",
             description: "Consolidated financial report generation.",
-            icon: "📑"
+            icon: "▧"
         }
     ];
 
@@ -4585,7 +4585,7 @@ const ecosystemAgents = [
         category: "EVIDENCE-BASED RESEARCH",
         description: "Supports document-grounded research with traceable evidence and source references.",
         action: () => {
-            window.location.href = "/#raPanel";
+            dashboardShowView("Research Agent");
         }
     },
     {
