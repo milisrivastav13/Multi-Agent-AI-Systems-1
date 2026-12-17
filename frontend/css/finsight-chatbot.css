@@ -1,0 +1,91 @@
+/* FinSight AI - floating assistant | light teal enterprise theme */
+:root{--fs-chat-teal:#0f8f83;--fs-chat-teal-dark:#08766e;--fs-chat-mint:#e8f7f4;--fs-chat-ink:#173b3a;--fs-chat-muted:#718684;--fs-chat-line:#dcebe8;--fs-chat-shadow:0 20px 60px rgba(16,63,59,.20)}
+#fs-chat-launcher{position:fixed;right:28px;bottom:26px;z-index:9998;width:62px;height:62px;border:0;border-radius:20px;background:linear-gradient(145deg,#19a99b,#087c75);color:#fff;box-shadow:0 10px 28px rgba(8,124,117,.30);display:grid;place-items:center;cursor:pointer;transition:transform .2s,box-shadow .2s}
+#fs-chat-launcher:hover{transform:translateY(-3px);box-shadow:0 14px 32px rgba(8,124,117,.36)}
+#fs-chat-launcher svg{width:27px;height:27px}
+#fs-chat-launcher .fs-launcher-dot{position:absolute;right:7px;top:7px;width:9px;height:9px;border:2px solid #fff;border-radius:50%;background:#a7f3d0}
+#fs-chat-panel{position:fixed;right:28px;bottom:101px;z-index:9999;width:min(390px,calc(100vw - 28px));height:min(590px,calc(100dvh - 130px));min-height:420px;background:#fff;border:1px solid #d9ebe7;border-radius:20px;box-shadow:var(--fs-chat-shadow);display:none;flex-direction:column;overflow:hidden;color:var(--fs-chat-ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+#fs-chat-panel.fs-open{display:flex;animation:fs-chat-in .18s ease-out}
+@keyframes fs-chat-in{from{opacity:0;transform:translateY(9px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+.fs-chat-header{padding:17px 18px;background:linear-gradient(115deg,#eaf8f5,#f5fbfa);border-bottom:1px solid var(--fs-chat-line);display:flex;align-items:center;gap:11px}
+.fs-chat-brand{width:39px;height:39px;border-radius:13px;background:#d4f0eb;color:#087c75;display:grid;place-items:center;flex:none}
+.fs-chat-brand svg{width:22px;height:22px}
+.fs-chat-heading{min-width:0;flex:1}.fs-chat-heading strong{display:block;font-size:14px;letter-spacing:-.2px}.fs-chat-heading small{display:flex;align-items:center;gap:6px;color:#66827e;font-size:11px;margin-top:3px}
+.fs-chat-live-dot{width:7px;height:7px;border-radius:50%;background:#18a779;display:inline-block}
+.fs-chat-icon-btn{border:0;background:transparent;color:#68817e;width:30px;height:30px;border-radius:9px;cursor:pointer;font-size:19px}.fs-chat-icon-btn:hover{background:#e1f1ed;color:#174d48}
+.fs-chat-modebar{display:flex;align-items:center;justify-content:space-between;padding:9px 15px;border-bottom:1px solid #edf3f2;background:#fff}
+.fs-chat-mode-label{font-size:10px;color:#81938f;text-transform:uppercase;letter-spacing:.8px;font-weight:700}
+.fs-chat-mode{display:flex;gap:3px;background:#f0f5f4;padding:3px;border-radius:9px}
+.fs-chat-mode button{border:0;background:transparent;color:#6b817d;font-size:10px;font-weight:650;padding:6px 10px;border-radius:7px;cursor:pointer}
+.fs-chat-mode button[aria-pressed=true]{background:#fff;color:#087c75;box-shadow:0 1px 4px #173b3a14}
+#fs-chat-messages{padding:16px 14px;overflow:auto;flex:1;background:linear-gradient(#fbfefd,#fff);display:flex;flex-direction:column;gap:12px;scroll-behavior:smooth}
+.fs-chat-welcome{padding:13px 13px 11px;background:#eff9f6;border:1px solid #dcefeb;border-radius:4px 15px 15px 15px;max-width:94%;font-size:12px;line-height:1.6;color:#345955}
+.fs-chat-welcome strong{display:block;color:#174d48;font-size:13px;margin-bottom:3px}
+.fs-chat-message{max-width:88%;padding:10px 12px;border-radius:14px;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.fs-chat-message.fs-user{align-self:flex-end;background:#0e8e82;color:white;border-bottom-right-radius:4px}
+.fs-chat-message.fs-assistant{align-self:flex-start;background:#f0f6f5;border:1px solid #e4efed;color:#284c48;border-bottom-left-radius:4px}
+.fs-chat-quick{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 12px;background:#fff}
+.fs-chat-quick button{border:1px solid #cfe7e2;background:#fff;color:#147c73;border-radius:20px;padding:7px 10px;font-size:10px;cursor:pointer}
+.fs-chat-quick button:hover{background:#eff9f6}
+.fs-chat-compose{padding:11px 13px 12px;border-top:1px solid #e8f0ee;background:#fff}
+.fs-chat-inputwrap{display:flex;align-items:flex-end;gap:7px;border:1px solid #d6e7e3;border-radius:13px;padding:7px 7px 7px 11px;background:#fbfefd;transition:border .15s,box-shadow .15s}
+.fs-chat-inputwrap:focus-within{border-color:#54b8aa;box-shadow:0 0 0 3px #dff4ef}
+#fs-chat-input{flex:1;min-width:0;max-height:88px;resize:none;border:0;outline:0;background:transparent;color:#244844;font:12px/1.5 inherit;padding:5px 0}
+#fs-chat-input::placeholder{color:#9aadaa}
+#fs-chat-send{width:34px;height:34px;border:0;border-radius:10px;background:#0e8e82;color:#fff;display:grid;place-items:center;cursor:pointer;flex:none}
+#fs-chat-send:disabled{opacity:.45;cursor:not-allowed}#fs-chat-send svg{width:16px;height:16px}
+.fs-chat-footnote{text-align:center;color:#9aa9a6;font-size:9px;margin-top:7px}
+.fs-chat-typing{display:flex;gap:4px;align-items:center;padding:12px 14px}.fs-chat-typing i{width:5px;height:5px;background:#7ca49d;border-radius:50%;animation:fs-dot 1s infinite ease-in-out}.fs-chat-typing i:nth-child(2){animation-delay:.15s}.fs-chat-typing i:nth-child(3){animation-delay:.3s}
+@keyframes fs-dot{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-4px);opacity:1}}
+@media(max-width:600px){#fs-chat-launcher{right:16px;bottom:16px;width:56px;height:56px;border-radius:18px}#fs-chat-panel{right:10px;bottom:82px;width:calc(100vw - 20px);height:min(620px,calc(100dvh - 100px));min-height:380px;border-radius:18px}}
+@media(prefers-reduced-motion:reduce){#fs-chat-panel.fs-open{animation:none}#fs-chat-launcher{transition:none}}
+
+
+/* Theme-aware assistant surfaces. FinSight supports both data-theme and body.dark. */
+:root[data-theme="dark"], body.dark {
+  --fs-chat-teal:#38b8aa;
+  --fs-chat-teal-dark:#23998d;
+  --fs-chat-mint:#183a38;
+  --fs-chat-ink:#e6f1ef;
+  --fs-chat-muted:#9bb2ae;
+  --fs-chat-line:#304b48;
+  --fs-chat-shadow:0 22px 64px rgba(0,0,0,.48);
+  color-scheme:dark;
+}
+:root[data-theme="dark"] #fs-chat-panel, body.dark #fs-chat-panel {
+  background:#111b1c; border-color:#304846; color:#e6f1ef;
+}
+:root[data-theme="dark"] .fs-chat-header, body.dark .fs-chat-header {
+  background:linear-gradient(115deg,#172e2d,#1a292a); border-color:#304846;
+}
+:root[data-theme="dark"] .fs-chat-brand, body.dark .fs-chat-brand {background:#244b47;color:#72d7ca}
+:root[data-theme="dark"] .fs-chat-heading small, body.dark .fs-chat-heading small,
+:root[data-theme="dark"] .fs-chat-icon-btn, body.dark .fs-chat-icon-btn {color:#a5bfba}
+:root[data-theme="dark"] .fs-chat-icon-btn:hover, body.dark .fs-chat-icon-btn:hover {background:#294440;color:#e2f7f2}
+:root[data-theme="dark"] .fs-chat-modebar, body.dark .fs-chat-modebar,
+:root[data-theme="dark"] .fs-chat-quick, body.dark .fs-chat-quick,
+:root[data-theme="dark"] .fs-chat-compose, body.dark .fs-chat-compose {background:#111b1c;border-color:#304846}
+:root[data-theme="dark"] .fs-chat-mode-label, body.dark .fs-chat-mode-label {color:#9bb2ae}
+:root[data-theme="dark"] .fs-chat-mode, body.dark .fs-chat-mode {background:#1e3030}
+:root[data-theme="dark"] .fs-chat-mode button, body.dark .fs-chat-mode button {color:#b0c5c1}
+:root[data-theme="dark"] .fs-chat-mode button[aria-pressed=true], body.dark .fs-chat-mode button[aria-pressed=true] {background:#31534e;color:#baf4e9;box-shadow:none}
+:root[data-theme="dark"] #fs-chat-messages, body.dark #fs-chat-messages {background:linear-gradient(#111b1c,#101819)}
+:root[data-theme="dark"] .fs-chat-welcome, body.dark .fs-chat-welcome {background:#1b302e;border-color:#31504b;color:#c4d9d4}
+:root[data-theme="dark"] .fs-chat-welcome strong, body.dark .fs-chat-welcome strong {color:#e3f6f1}
+:root[data-theme="dark"] .fs-chat-message.fs-assistant, body.dark .fs-chat-message.fs-assistant {background:#1b2b2b;border-color:#304846;color:#d8e9e5}
+:root[data-theme="dark"] .fs-chat-quick button, body.dark .fs-chat-quick button {background:#172827;border-color:#365b55;color:#8fe0d3}
+:root[data-theme="dark"] .fs-chat-quick button:hover, body.dark .fs-chat-quick button:hover {background:#23413d}
+:root[data-theme="dark"] .fs-chat-inputwrap, body.dark .fs-chat-inputwrap {background:#172424;border-color:#36504c}
+:root[data-theme="dark"] .fs-chat-inputwrap:focus-within, body.dark .fs-chat-inputwrap:focus-within {border-color:#48b9aa;box-shadow:0 0 0 3px #234c45}
+:root[data-theme="dark"] #fs-chat-input, body.dark #fs-chat-input {color:#e4f1ee}
+:root[data-theme="dark"] #fs-chat-input::placeholder, body.dark #fs-chat-input::placeholder {color:#819b96}
+:root[data-theme="dark"] .fs-chat-footnote, body.dark .fs-chat-footnote {color:#849d98}
+
+/* Readable formatted assistant answers */
+.fs-chat-message.fs-assistant p {margin:0 0 7px}
+.fs-chat-message.fs-assistant p:last-child {margin-bottom:0}
+.fs-chat-message.fs-assistant h4,.fs-chat-message.fs-assistant h5 {font-size:12px;line-height:1.4;margin:2px 0 6px;font-weight:750}
+.fs-chat-message.fs-assistant ul,.fs-chat-message.fs-assistant ol {margin:2px 0 7px;padding-left:19px}
+.fs-chat-message.fs-assistant li {padding-left:2px;margin:3px 0}
+.fs-chat-message.fs-assistant code {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;padding:1px 4px;border-radius:4px;background:rgba(100,130,125,.15)}
+.fs-chat-message.fs-assistant strong {font-weight:750}

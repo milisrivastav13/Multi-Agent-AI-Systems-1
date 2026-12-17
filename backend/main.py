@@ -14,12 +14,15 @@ Combines:
 from datetime import datetime, timedelta, timezone
 import asyncio
 import json
+import logging
 import os
 import secrets
 import hashlib
 import hmac
 import uuid
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Third-party imports
@@ -1202,3 +1205,68 @@ async def internal_error_handler(request, exc):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=True, log_level="info")
+
+
+# ===========================================================================
+# PUBLIC FIN SIGHT HELP ASSISTANT
+# General platform guidance only; document-specific answers remain in the
+# authenticated research workspace and its evidence-grounded agent.
+# ===========================================================================
+class AssistantChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=1500)
+    history: list[dict[str, str]] = Field(default_factory=list)
+
+
+@app.post("/api/assistant/chat")
+async def finsight_assistant_chat(body: AssistantChatRequest):
+    question = body.message.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+
+    safe_history = []
+    for item in body.history[-6:]:
+        role = item.get("role", "")
+        content = str(item.get("content", ""))[:1200]
+        if role in ("user", "assistant") and content:
+            safe_history.append({"role": role, "content": content})
+
+    history_text = "\n".join(
+        f"{item['role']}: {item['content']}" for item in safe_history
+    )
+    prompt = (
+        "You are FinSight Assistant, a professional product guide for the "
+        "FinSight AI multi-agent financial research platform. Explain only "
+        "the platform, its workflows, navigation and general capabilities. "
+        "The six agents are Financial Extraction, Red Flag, Research, "
+        "Conversational AI, Financial Comparison and Report. Do not invent "
+        "features, endpoints, financial figures or document findings. "
+        "For company-specific or document-specific financial questions, "
+        "direct the user to upload/index the source and use the relevant "
+        "FinSight agent. Do not provide investment, legal or audit advice. "
+        "Keep answers concise, clear and professional.\n\n"
+        f"Recent conversation:\n{history_text}\n\n"
+        f"User message: {question}"
+    )
+
+    try:
+        from backend.conversational_agent.agent import (
+            _get_gemini_client,
+            _gemini_text,
+        )
+        client = _get_gemini_client()
+        answer = await asyncio.to_thread(
+            _gemini_text,
+            client,
+            prompt,
+            "You are a helpful, accurate FinSight AI product assistant.",
+            500,
+        )
+        if not answer:
+            raise RuntimeError("The AI service returned an empty response.")
+        return {"reply": answer, "mode": "online"}
+    except Exception:
+        logger.exception("FinSight public assistant request failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Online assistant is temporarily unavailable. Please use Offline mode."
+        )
